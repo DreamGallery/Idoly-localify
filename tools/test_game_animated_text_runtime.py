@@ -71,9 +71,12 @@ void* invoke(const MethodInfoHead* method, void* object, void**, void**) {
     return &label.name;
 }
 auto runtimeInvoke = invoke;
-std::string textObjectPath(void* object) {
+std::string textObjectPath(void* object, std::string_view requiredParent) {
+    const auto& path = static_cast<Label*>(object)->path;
+    auto parent = std::string_view(path).substr(0, path.rfind('/'));
+    if (parent.substr(parent.rfind('/') + 1) != requiredParent) return {};
     ++hierarchyReads;
-    return static_cast<Label*>(object)->path;
+    return path;
 }
 bool preservesGameAnimatedText(void*);
 int32_t hookTmpUiSetArraySizes(void*, void*, void*);
@@ -212,6 +215,39 @@ int main() {
     dialogue.path = "DiceWindow(Clone)/DiceStoryScreen(Clone)/ScreenCanvas/ScreenRoot/"
         "SpeechBubbleRoot/SpeechBubble/Serif";
     assert(preservesGameAnimatedText(&dialogue));
+
+    const std::string live = "Live/LiveUI/UICanvas/PortraitUI/UIRect/";
+    const std::string cards = live + "SkillCardCutinContainer/";
+    const std::string anchor = "/AnimationBone/InfoAnchorContainer/InfoAnchor/";
+    const std::string score = anchor + "ScoreAnchor/Score/Label";
+    for (const std::string& path : {
+        live + "SpScoreContainer/SpScore/Scaler/Score",
+        cards + "SkillCardCutin" + score,
+        "Scene/" + cards + "SkillCardCutin[4]" + score,
+    }) {
+        Label popup;
+        popup.path = path;
+        popup.name.text = path.substr(path.rfind('/') + 1);
+        const int previous = mutations;
+        for (const char* frame : {"MISS", "71", "13.6M", "＋1140097"}) {
+            Il2CppString input{frame};
+            hookTmpSetTextTwo(&popup, &input, true, &method);
+            hookTmpOnEnable(&popup, &method);
+            hookTmpPreRender(&popup, &method);
+            assert(popup.text == &input && popup.buffer == &input && mutations == previous);
+        }
+    }
+    for (const std::string& path : {
+        cards + "SkillCardCutin[4]" + anchor + "SkillNameAnchor/SkillName/Label",
+        cards + "SkillCardCutin[4]" + score + "/FailureReasonLabel",
+        live + "Other/SkillCardCutin[4]" + score,
+        live + "Other/Scaler/Score",
+    }) {
+        Label other;
+        other.path = path;
+        other.name.text = path.substr(path.rfind('/') + 1);
+        assert(!preservesGameAnimatedText(&other));
+    }
 
     // A prefab may have been registered before it was parented into Dice.
     // Dictionary/font/capture/story updates must not dirty its animated mesh.

@@ -161,8 +161,16 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam loadPackage) {
         if (!GAME.equals(loadPackage.packageName)) return;
         if(GAME.equals(loadPackage.processName))XposedHelpers.findAndHookMethod(Application.class,"attach",Context.class,new XC_MethodHook(){
-            @Override protected void afterHookedMethod(MethodHookParam param){
-                AccountCredentials.earlyRestore((Context)param.args[0]);
+            @Override protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                Context context=(Context)param.args[0];
+                try {
+                    ServerSession.prepare(context, loadPackage.classLoader);
+                    if (ServerSession.pending()) ServerSwitchActivity.install(context);
+                } catch (Exception failure) {
+                    android.util.Log.e("IdolyServer", "Cannot activate account storage (" + failure.getClass().getSimpleName() + ")");
+                    // Starting Unity with two partially exchanged accounts would allow it to overwrite both.
+                    param.setThrowable(new IllegalStateException("无法准备服务器账号数据，请检查存储后重启 (" + failure.getClass().getSimpleName() + ")"));
+                }
             }
         });
         NoticeWebViewHook.install();
@@ -202,7 +210,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
             UpdateChecker.startup(context, dataDir);
             stage = "加载原生库";
             System.loadLibrary("idoly_localify");
-            nativeConfigureServer(ServerSettingsUi.savedForStartup(context));
+            nativeConfigureServer(ServerSession.nativeProfile());
             final boolean translationEnabled = TranslationPreferences.active();
             File dictionary = new File(dataDir, "dict.json");
             stage = "准备本地化资源";

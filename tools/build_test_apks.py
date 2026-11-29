@@ -277,6 +277,8 @@ def main() -> None:
                         help="可选的内置图集 PNG 替换清单；校验原资源及允许修改的区域")
     parser.add_argument("--preflight-only", action="store_true",
                         help="Check package, version and signatures without rebuilding")
+    parser.add_argument("--sumire-loopback", action="store_true",
+                        help="Allow the Firebase emulator on 127.0.0.1 in a dedicated Sumire test wrapper")
     parser.add_argument("--allow-untested-version", action="store_true",
                         help="Allow testing a game version newer than the verified baseline")
     args = parser.parse_args()
@@ -368,7 +370,12 @@ def main() -> None:
             raise RuntimeError("LSPatch 输出文件不符合预期")
         base_out = args.output_dir / "base.apk"
         split_out = args.output_dir / args.split.name
-        run(signer, "sign", *sign_args, "--out", str(base_out), str(base_matches[0]), env=env)
+        wrapper = base_matches[0]
+        if args.sumire_loopback:
+            from sumire_test_apk import with_loopback
+            wrapper = with_loopback(wrapper, work / "loopback", Path(aapt).parent,
+                                    sdk / "platforms/android-36/android.jar")
+        run(signer, "sign", *sign_args, "--out", str(base_out), str(wrapper), env=env)
         run(signer, "sign", *sign_args, "--out", str(split_out), str(split_matches[0]), env=env)
         run(signer, "verify", str(base_out), env=env)
         run(signer, "verify", str(split_out), env=env)

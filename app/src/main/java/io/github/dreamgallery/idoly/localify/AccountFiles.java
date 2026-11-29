@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 final class AccountFiles {
     private AccountFiles() {}
     static File export(Context context,char[] password,boolean photos,Consumer<String> progress) throws Exception {
-        if(ServerSettingsUi.active()){Arrays.fill(password,'\0');throw new IOException("请恢复官方连接并登录后再导出官方账号备份");}
+        if(ServerSession.isPrivate()){Arrays.fill(password,'\0');throw new IOException("请恢复官方连接并登录后再导出官方账号备份");}
         File work=new File(AccountCredentials.directory(context),"export-"+UUID.randomUUID());
         if(!work.mkdir())throw new IOException("无法创建导出目录");
         File encrypted=new File(AccountCredentials.directory(context),"account-"+

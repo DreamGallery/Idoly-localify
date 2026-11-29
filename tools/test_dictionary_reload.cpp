@@ -96,9 +96,7 @@ int main(int argc, char** argv) {
     assert(!runtime.catalog().resolveI18n("context", "changed source"));
     assert(*runtime.catalog().resolveI18n("generic", "任意原文") == "通用键译文");
     assert(!runtime.catalog().resolveI18n("unknown", "同じ原文"));
-    // The shared automatic-formation label becomes automatic shooting only on
-    // the two real photo buttons. Changed originals and other controls retain
-    // their I18n source guards, including after a text-resource reload.
+    // Camera and formation buttons share a key. Keep the distinction after a reload.
     lookups["i18n"]["common.entrust"] = "自动编队";
     lookups["i18n"]["photography.dialog.entrust.title"] = "自动拍摄";
     lookups["i18n_by_source"]["common.entrust"] = {{"おまかせ", "自动编队"}};
@@ -106,13 +104,19 @@ int main(int argc, char** argv) {
     const std::string captureTail = "/UIRoot/Screen/Main/CommonFront/InputArea/Normal/EntrustButton/Frame/Text";
     auto photoButton = [&] { return "PhotographyPresenter" + captureTail; };
     auto panoramaButton = [&] { return "Root/Photography360LivePresenter(Clone)" + captureTail; };
+    auto storyButton = [] { return "StoryPreviewPlayerScreen(Clone)/ADVEngine/FrontCanvas/Root/"
+                                   "ADVEngineScreenCapture/InputArea/Normal/EntrustButton/Frame/Text"; };
+    auto unrelatedEntrust = [] { return "OtherADVEngineScreenCapture/InputArea/Normal/EntrustButton/Frame/Text"; };
     auto teamButton = [&] { return "TeamFormation/EntrustButton/Frame/Text"; };
     assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ", photoButton) == "自动拍摄");
     assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ", panoramaButton) == "自动拍摄");
+    assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ", storyButton) == "自动拍摄");
+    assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ", unrelatedEntrust) == "自动编队");
     assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ", teamButton) == "自动编队");
     assert(*runtime.catalog().resolveI18n("common.entrust", "おまかせ") == "自动编队");
     assert(!runtime.catalog().resolveI18n("common.entrust", "changed source", photoButton));
     assert(runtime.catalog().resolveText("おまかせ", photoButton).text == "自动拍摄");
+    assert(runtime.catalog().resolveText("おまかせ", storyButton).text == "自动拍摄");
     assert(!runtime.catalog().resolveText("おまかせ", teamButton).matched);
     int hierarchyWalks = 0;
     auto unrelated = [&] { ++hierarchyWalks; return std::string("Unrelated/Name"); };

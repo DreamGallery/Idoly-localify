@@ -29,31 +29,26 @@ final class AccountCredentials {
         return selected;
     }
     private static JSONObject find(Context context) throws Exception {
-        File prefs=new File(context.getApplicationInfo().dataDir,"shared_prefs");
-        File[] candidates=prefs.listFiles((d,n)->n.startsWith(STORE) && n.endsWith(".xml"));
-        JSONObject selected=null;
-        if(candidates!=null)for(File candidate:candidates){
-            String name=candidate.getName().substring(0,candidate.getName().length()-4);
-            SharedPreferences store=context.getSharedPreferences(name,Context.MODE_PRIVATE);
-            String raw=store.getString(USER,null);if(raw==null)continue;
-            JSONObject user=new JSONObject(raw);if(!"[DEFAULT]".equals(user.optString("applicationName")))continue;
-            String uid=userId(user);String token=store.getString(TOKEN+uid,null);
-            if(token==null)throw new IOException("账号登录记录不完整");
-            JSONObject value=new JSONObject().put("schema_version",1).put("store",name)
-                .put("firebase_uid",uid).put("user",user).put("token",new JSONObject(token));
-            validate(context,value);
-            if(selected!=null)throw new IOException("发现多个默认账号记录，无法确定导出对象");
-            selected=value;
-        }
+        String name=defaultStore(context);
+        SharedPreferences prefs=context.getSharedPreferences(name,Context.MODE_PRIVATE);
+        String raw=prefs.getString(USER,null);
+        if(raw==null)return null;
+        JSONObject user=new JSONObject(raw);
+        String uid=userId(user),token=prefs.getString(TOKEN+uid,null);
+        if(token==null)throw new IOException("账号登录记录不完整");
+        JSONObject selected=new JSONObject().put("schema_version",1).put("store",name)
+            .put("firebase_uid",uid).put("user",user).put("token",new JSONObject(token));
+        validateStructure(selected);
         return selected;
+    }
+    private static String defaultStore(Context context) throws IOException {
+        int resource=context.getResources().getIdentifier("google_app_id","string",context.getPackageName());
+        if(resource==0)throw new IOException("无法核对游戏的 Firebase 应用配置");
+        return STORE+encoded("[DEFAULT]")+"+"+encoded(context.getString(resource));
     }
     static void validate(Context context,JSONObject data) throws Exception {
         validateStructure(data);
-        // Bind the destination to the installed game's Firebase app, not an arbitrary preference file.
-        int resource=context.getResources().getIdentifier("google_app_id","string",context.getPackageName());
-        if(resource==0)throw new IOException("无法核对游戏的 Firebase 应用配置");
-        String expected=STORE+encoded("[DEFAULT]")+"+"+encoded(context.getString(resource));
-        if(!data.getString("store").equals(expected))throw new IOException("备份与当前游戏的 Firebase 应用不匹配");
+        if(!data.getString("store").equals(defaultStore(context)))throw new IOException("备份与当前游戏的 Firebase 应用不匹配");
     }
     static void validateStructure(JSONObject data) throws Exception {
         if(data.getInt("schema_version")!=1 || data.toString().length()>256*1024)throw new IOException("登录备份格式不支持");
@@ -78,7 +73,7 @@ final class AccountCredentials {
     }
     private static String encoded(String value){return Base64.encodeToString(value.getBytes(StandardCharsets.UTF_8),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);}
     static void stage(Context context,JSONObject credentials) throws Exception {
-        if(ServerSettingsUi.active())throw new IOException("请先恢复官方连接并重启游戏，再导入官方账号登录");
+        if(ServerSession.isPrivate())throw new IOException("请先恢复官方连接并重启游戏，再导入官方账号登录");
         validate(context,credentials);
         File pending=new File(directory(context),"pending-login.json");
         if(pending.exists())throw new IOException("已有等待重启的登录导入，请先重启游戏");

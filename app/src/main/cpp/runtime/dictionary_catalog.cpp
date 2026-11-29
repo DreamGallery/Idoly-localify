@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 #include "json.hpp"
 #include "fan_event_ranking_matcher.h"
@@ -155,17 +156,21 @@ std::string translateElapsed(const std::string& source) {
 }
 
 namespace {
-bool photoEntrustButton(const std::string& path) {
-    // Both native photo prefabs reuse common.entrust, whose normal meaning is
-    // automatic team formation. Only these capture buttons mean auto shooting.
-    const std::string tail = "/UIRoot/Screen/Main/CommonFront/InputArea/Normal/EntrustButton/Frame/Text";
-    for (const char* root : {"PhotographyPresenter", "Photography360LivePresenter"})
-        for (const char* clone : {"", "(Clone)"}) {
-            const std::string expected = std::string(root) + clone + tail;
-            if (path == expected || (path.size() > expected.size() &&
-                path.compare(path.size() - expected.size() - 1, expected.size() + 1, "/" + expected) == 0)) return true;
-        }
-    return false;
+bool photoEntrustButton(std::string_view path) {
+    auto removeSuffix = [&](std::string_view suffix) {
+        if (path.size() < suffix.size() || path.substr(path.size() - suffix.size()) != suffix)
+            return false;
+        path.remove_suffix(suffix.size());
+        return true;
+    };
+    if (!removeSuffix("/InputArea/Normal/EntrustButton/Frame/Text")) return false;
+    const bool presenter = removeSuffix("/UIRoot/Screen/Main/CommonFront");
+    removeSuffix("(Clone)");
+    const auto slash = path.rfind('/');
+    const auto owner = slash == path.npos ? path : path.substr(slash + 1);
+    if (presenter) return owner == "PhotographyPresenter" || owner == "Photography360LivePresenter";
+    // Card-story photography uses the ADV camera inside the story player.
+    return owner == "ADVEngineScreenCapture";
 }
 }
 

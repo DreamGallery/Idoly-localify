@@ -418,7 +418,7 @@ std::string utf8(const Il2CppString* value) {
     }
 }
 
-std::string textObjectPath(void* object) {
+std::string textObjectPath(void* object, std::string_view requiredParent = {}) {
     if (!object || !runtimeInvoke) return {};
     static const auto getTransform = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Component", "get_transform", 0);
     static const auto getParent = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Transform", "get_parent", 0);
@@ -431,6 +431,7 @@ std::string textObjectPath(void* object) {
         auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, transform, nullptr, &error));
         if (error) break;
         auto part = utf8(name);
+        if (depth == 1 && !requiredParent.empty() && part != requiredParent) return {};
         if (part.size() > 256) part.resize(256);
         result = part + (result.empty() ? "" : "/" + result);
         transform = runtimeInvoke(getParent, transform, nullptr, &error);
@@ -445,7 +446,7 @@ bool preservesGameAnimatedText(void* object) {
     void* error = nullptr;
     auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, object, nullptr, &error));
     return !error && game_animated_text::preservesOriginal(utf8(name),
-        [&] { return textObjectPath(object); });
+        [&](std::string_view parent) { return textObjectPath(object, parent); });
 }
 
 void dump(const char* kind, const std::string& source, const std::string& key = {}, void* textObject = nullptr) {

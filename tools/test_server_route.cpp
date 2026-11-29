@@ -20,6 +20,18 @@ int main(){
     assert(blockedAccountMethod("Migration","Execute"));
     assert(!blockedAccountMethod("Auth","Login"));assert(!blockedAccountMethod("User","Get"));
     assert(blockedAccountMethod("/api.Auth","Recreate"));
+    Json sumire{{"schema_version",2},{"provider","sumire"},{"enabled",true},{"endpoint","https://localhost:18443"},{"auth_port",18080},{"ca_pem",""}};
+    assert(validate(sumire.dump()));
+    auto sdk=sumire;sdk["provider"]="firebase";assert(validate(sdk.dump()));
+    sdk["provider"]="unknown";assert(!validate(sdk.dump()));
+    for(const auto& port:std::vector<Json>{0,65536,"18080",1.5}){
+        auto invalid=sumire;invalid["auth_port"]=port;assert(!validate(invalid.dump()));
+    }
+    auto invalid=sumire;invalid["login_token"]="not-accepted";assert(!validate(invalid.dump()));
+    assert(!blockedAccountMethod("/api.Auth","Create",true));
+    assert(blockedAccountMethod("/api.Auth","Create"));
+    assert(blockedAccountMethod("/api.Auth","Recreate",true));
+    assert(blockedAccountMethod("Migration","Execute",true));
     const auto names=headerNames("X-Auth-Token: hidden\r\nx-app-version: 6.1.0\r\nX-Device: hidden\r\n\r\n");
     assert(names.size()==3 && !keepHeader(names[0]) && keepHeader(names[1]) && !keepHeader(names[2]));
     assert(!keepHeader("authorization") && !keepHeader("x-advertising-id"));

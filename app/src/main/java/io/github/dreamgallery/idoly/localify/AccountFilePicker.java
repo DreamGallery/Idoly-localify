@@ -18,6 +18,7 @@ final class AccountFilePicker {
     private static Consumer<Uri> pending;
     private static Activity owner;
     private AccountFilePicker() {}
+    static boolean isOpenFor(Activity activity) { return owner == activity && pending != null; }
     static void open(Activity activity,Consumer<Uri> result) throws Exception {
         launch(activity,new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
             .addCategory(Intent.CATEGORY_OPENABLE),result);

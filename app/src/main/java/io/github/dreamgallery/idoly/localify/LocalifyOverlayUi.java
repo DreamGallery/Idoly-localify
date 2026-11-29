@@ -41,6 +41,7 @@ final class LocalifyOverlayUi {
     private static LinearLayout panel;
     private static Button bubble;
     private static Button captureButton;
+    private static View.OnLayoutChangeListener windowResize;
     private static boolean expanded;
     private static boolean capturing;
     private static boolean exporting;
@@ -85,7 +86,10 @@ final class LocalifyOverlayUi {
             @Override public void onActivityPaused(Activity activity) {
                 MAIN.post(() -> {
                     FontProfileEditor.close(activity, activity.isFinishing() || activity.isDestroyed());
-                    if (current.get() == activity) remove();
+                    if (current.get() == activity) {
+                        if (AccountFilePicker.isOpenFor(activity) && !activity.isFinishing()) removeOverlay();
+                        else remove();
+                    }
                 });
             }
             @Override public void onActivityDestroyed(Activity activity) {
@@ -216,10 +220,19 @@ final class LocalifyOverlayUi {
             });
         });
         handle.setOnTouchListener(new Drag(activity, container));
-        container.post(() -> {
-            float y = activity.getSharedPreferences("idoly-localify-overlay", 0).getFloat("y", -1);
+        Runnable restoreDock = () -> {
+            float y = prefs.getFloat("y", -1);
             container.setY(y < 0 ? decor.getHeight() / 2f : y * decor.getHeight());
             placeAtEdge(activity, container);
+        };
+        // Unity can resize its window while the collapsed handle keeps the same dimensions.
+        windowResize = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!dragging && (r - l != or - ol || b - t != ob - ot)) restoreDock.run();
+        };
+        decor.addOnLayoutChangeListener(windowResize);
+        container.post(() -> {
+            if (overlay != container) return;
+            restoreDock.run();
             scheduleFade();
         });
         container.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -316,8 +329,12 @@ final class LocalifyOverlayUi {
     private static void removeOverlay() {
         MAIN.removeCallbacks(FADE);
         dragging = false;
-        if (overlay != null && overlay.getParent() instanceof ViewGroup)
-            ((ViewGroup) overlay.getParent()).removeView(overlay);
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) overlay.getParent();
+            parent.removeOnLayoutChangeListener(windowResize);
+            parent.removeView(overlay);
+        }
+        windowResize = null;
         overlay = null; panel = null; bubble = null; captureButton = null;
     }
 

@@ -33,6 +33,9 @@ void* (*originalChannel)(void*,void*,const Method*)=nullptr;
 void* (*originalSend)(void*,void*,Cancellation,const Method*)=nullptr;
 void (*originalLoginToken)(void*,void*,const Method*)=nullptr;
 void (*originalCheckToken)(void*,void*,const Method*)=nullptr;
+bool (*originalSaveBackup)(const Method*)=nullptr;
+bool (*originalHasBackup)(const Method*)=nullptr;
+int (*originalBackupCount)(const Method*)=nullptr;
 void (*originalSessionMerge)(void*,void*,const Method*)=nullptr;
 void (*originalSessionBuffer)(void*,void*,const Method*)=nullptr;
 void* sessionField=nullptr;
@@ -69,13 +72,16 @@ StringTask idTokenSimple(Cancellation cancellation,const Method* method){
     ensureReady();return {nullptr,{localToken->get(),nullptr},0};
 }
 void loginToken(void* self,void* token,const Method* method){
-    if(config.enabled){ensureReady();token=localToken->get();++logins;}
+    if(config.enabled){ensureReady();token=localToken->get();}
     originalLoginToken(self,token,method);
 }
 void checkToken(void* self,void* token,const Method* method){
     if(config.enabled){ensureReady();token=localToken->get();}
     originalCheckToken(self,token,method);
 }
+// Private profiles have their own identity. The game's legacy recovery store is shared.
+bool noSharedBackup(const Method*){return false;}
+int noSharedBackupCount(const Method*){return 0;}
 void captureSession(void* self){
     if(!config.enabled)return;
     ensureReady();void* value=nullptr;api.fieldGet(self,sessionField,&value);
@@ -99,7 +105,7 @@ void* send(void* self,void* request,Cancellation cancellation,const Method* meth
             return originalSend(self,request,cancellation,method);
         const auto path=api.text(uri.get(),"AbsolutePath");
         auto slash=path.find_last_of('/');
-        if(slash==std::string::npos || blockedAccountMethod(path.substr(0,slash),path.substr(slash+1)))
+        if(slash==std::string::npos || blockedAccountMethod(path.substr(0,slash),path.substr(slash+1),config.sumire))
             throw std::runtime_error("Official account transfer is unavailable on a custom server");
         Root headers(api,api.get(request,"Headers","System.Net.Http.Headers.HttpRequestHeaders"));
         auto* toString=api.find(api.objectClass(headers.get()),"ToString","System.String");
@@ -114,6 +120,7 @@ void* send(void* self,void* request,Cancellation cancellation,const Method* meth
                 if(!api.value<bool>(api.call(headerAdd,headers.get(),args)))throw std::runtime_error("Custom session header rejected");
             }
         }
+        if(path=="/api.Auth/Login")++logins;
         ++requests;
     }catch(const std::exception& ex){
         {std::lock_guard<std::mutex> lock(mutex);error=ex.what();}
@@ -170,14 +177,7 @@ void install(void* (*resolve)(const char*)) {
         headerRemove=api.find(headers,"Remove","System.Boolean",{"System.String"});
         headerAdd=api.find(headers,"TryAddWithoutValidation","System.Boolean",{"System.String","System.String"});
         if(!uriCtor || !headerRemove || !headerAdd)throw std::runtime_error("Network header interfaces unavailable: "+managed::missingSignature);
-        auto* seed=nested(api.klass("Solis.Common.Seed","SeedWrapper"),"Auth");
-        const std::string result="Cysharp.Threading.Tasks.UniTask<System.ValueTuple<System.String,Qua.Seed.Error>>";
-        const auto* tokenMethod=api.find(seed,"GetIdTokenAsync",result,{"System.Boolean","System.Threading.CancellationToken"},true);
-        const auto* simple=api.find(seed,"GetIdTokenAsync",result,{"System.Threading.CancellationToken"},true);
-        if(!tokenMethod || !simple)throw std::runtime_error("Login token adapter unavailable: "+managed::missingSignature);
-        validateTask(tokenMethod);validateTask(simple);
         endpoint=std::make_unique<Root>(api,api.newString(config.endpoint.c_str()));
-        localToken=std::make_unique<Root>(api,api.newString(config.token.c_str()));
         rootCertificate=std::make_unique<Root>(api,config.certificate.empty()?nullptr:api.newString(config.certificate.c_str()));
         hook(api.find(network,"GetSSLRootCertificates","System.String"),roots,originalRoots);
         if(config.enabled){
@@ -187,9 +187,24 @@ void install(void* (*resolve)(const char*)) {
         }
         hook(api.find(api.klass("Cysharp.Net.Http","YetAnotherHttpHandler","Cysharp.Net.Http.YetAnotherHttpHandler.dll"),"SendAsync","@ref",
             {"System.Net.Http.HttpRequestMessage","System.Threading.CancellationToken"}),send,originalSend);
-        hook(tokenMethod,idToken,originalIdToken);hook(simple,idTokenSimple,originalIdTokenSimple);
-        hook(api.find(api.klass("Solis.Common.Proto.Api","AuthLoginRequest"),"set_FirebaseIDToken","System.Void",{"System.String"}),loginToken,originalLoginToken);
-        hook(api.find(api.klass("Solis.Common.Proto.Api","SystemCheckRequest"),"set_FirebaseIDToken","System.Void",{"System.String"}),checkToken,originalCheckToken);
+        if(config.enabled){
+            auto* account=api.klass("Solis.Common.Account","AccountManager");
+            hook(api.find(account,"ExecuteBackupRefreshToken","System.Boolean",{},true),noSharedBackup,originalSaveBackup);
+            hook(api.find(account,"ExistsBackupRefreshToken","System.Boolean",{},true),noSharedBackup,originalHasBackup);
+            hook(api.find(account,"GetBackupRefreshTokenCount","System.Int32",{},true),noSharedBackupCount,originalBackupCount);
+        }
+        if(!config.sumire){
+            auto* seed=nested(api.klass("Solis.Common.Seed","SeedWrapper"),"Auth");
+            const std::string result="Cysharp.Threading.Tasks.UniTask<System.ValueTuple<System.String,Qua.Seed.Error>>";
+            const auto* tokenMethod=api.find(seed,"GetIdTokenAsync",result,{"System.Boolean","System.Threading.CancellationToken"},true);
+            const auto* simple=api.find(seed,"GetIdTokenAsync",result,{"System.Threading.CancellationToken"},true);
+            if(!tokenMethod || !simple)throw std::runtime_error("Login token adapter unavailable: "+managed::missingSignature);
+            validateTask(tokenMethod);validateTask(simple);
+            localToken=std::make_unique<Root>(api,api.newString(config.token.c_str()));
+            hook(tokenMethod,idToken,originalIdToken);hook(simple,idTokenSimple,originalIdTokenSimple);
+            hook(api.find(api.klass("Solis.Common.Proto.Api","AuthLoginRequest"),"set_FirebaseIDToken","System.Void",{"System.String"}),loginToken,originalLoginToken);
+            hook(api.find(api.klass("Solis.Common.Proto.Api","SystemCheckRequest"),"set_FirebaseIDToken","System.Void",{"System.String"}),checkToken,originalCheckToken);
+        }
         auto* response=api.klass("Solis.Common.Proto.Api","AuthLoginResponse");sessionField=api.field(response,"gameAuthToken_");
         if(!sessionField || api.type(api.fieldType(sessionField))!="System.String")throw std::runtime_error("Custom session field unavailable");
         // Observe the wire parser, not the tiny property getter that IL2CPP may inline.

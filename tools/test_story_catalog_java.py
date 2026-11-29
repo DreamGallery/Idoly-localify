@@ -1,7 +1,10 @@
 """Check the Android reader against legacy and extended update manifests."""
 import os
 from pathlib import Path
-import re
+if __package__:
+    from .host_android_json import json_sources
+else:
+    from host_android_json import json_sources
 import subprocess
 import tempfile
 import unittest
@@ -22,17 +25,7 @@ class StoryCatalogJavaTests(unittest.TestCase):
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
             temp = Path(directory)
-            inputs = []
-            # Reuse the installed SDK JSON implementation; strip platform-only
-            # annotations so these production validators can run on the host JVM.
-            for source in sources[-1].glob('*.java'):
-                text = source.read_text()
-                text = re.sub(r'^import (?:static )?(?:android\.|libcore\.).*;\n', '', text, flags=re.M)
-                text = re.sub(r'@(?:UnsupportedAppUsage|NonNull|Nullable)\b', '', text)
-                text = re.sub(r'@SystemApi\([^)]*\)', '', text)
-                target = temp / source.name
-                target.write_text(text)
-                inputs.append(str(target))
+            inputs = json_sources(sources, temp)
             inputs += [str(ROOT / 'app/src/main/java/io/github/dreamgallery/idoly/localify/StoryCatalog.java'),
                        str(ROOT / 'tools/java-tests/StoryCatalogTest.java')]
             result = subprocess.run([str(javac), '-d', str(temp), *inputs], capture_output=True, text=True)
