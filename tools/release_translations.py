@@ -126,8 +126,7 @@ def release_output(key, result, dry_run):
 
 def publish_built_assets(repo, version, apk, apk_notes, output, text_version, dry_run, *, target_commit=None,
                          plugin_repository=PLUGIN_REPOSITORY, plugin_commit=None):
-    from release_latest import publish_latest
-    from story_catalog_payloads import release_catalog_assets
+    from release_latest import publish_latest, text_attachments
     results = []
     if plugin_repository:
         result = publish_plugin_update(plugin_repository, version, apk, apk_notes, dry_run,
@@ -135,7 +134,7 @@ def publish_built_assets(repo, version, apk, apk_notes, output, text_version, dr
         results.append(result)
     result = publish(repo, 'text-' + text_version,
                      [output / 'text-update.zip', output / 'manifest.json'] +
-                     release_catalog_assets(output, repo, 'text-' + text_version),
+                     text_attachments(output, repo, 'text-' + text_version),
                      False, dry_run, target_commit=target_commit)
     results.append(result)
     results.append(publish_latest(repo, output, 'text-' + text_version, dry_run))
@@ -160,17 +159,18 @@ def resume_frozen_publication(repo, repository, work, *, plugin_repository=PLUGI
     """A committed batch is resumed before fetching sources or translating anew."""
     from frozen_release import load_receipt, receipt_commit, cached_assets
     from story_catalog_payloads import CATALOG_NAMES
+    from phone_subtitle_payload import NAME as PHONE_ARCHIVE
     receipt = load_receipt(repository)
     if receipt is None: return False
     text_tag = 'text-' + receipt['text_version']
     text = release_exists(repo, text_tag)
     expected = {k: v for k, v in receipt['assets'].items()
-                if k in ('manifest.json', 'text-update.zip', *CATALOG_NAMES)}
+                if k in ('manifest.json', 'text-update.zip', PHONE_ARCHIVE, *CATALOG_NAMES)}
     def complete(release):
         assets = {a['name']: a.get('digest') for a in (release or {}).get('assets', [])}
         from release_followup import is_text
         return (is_text(release) and release['tag_name'] == text_tag
-                and all(assets.get(k) == 'sha256:' + v for k, v in expected.items()))
+                and assets == {k: 'sha256:' + v for k, v in expected.items()})
     if complete(text):
         from release_followup import GitHub
         from release_latest import mark_latest
@@ -539,7 +539,7 @@ def main():
         output = project / '.analysis/scheduled-release'
         manifest = build(project, output, 'https://github.com/' + args.repository,
                          include_stories=True, github_repository=args.repository,
-                         include_master_blobs=True, master_tag=master_tag)
+                         include_master_blobs=True, master_tag=master_tag, phone_dir=stage / 'phone')
         content_version = manifest['version']
         # Stable for the same frozen inputs; timestamps and refresh logs are not
         # part of the identity. Bind distinct data batches to distinct text tags.
@@ -547,7 +547,7 @@ def main():
             content_version).encode()).hexdigest()[:16]
         manifest = build(project, output, 'https://github.com/' + args.repository, version=batch_version,
                          include_stories=True, github_repository=args.repository,
-                         include_master_blobs=True, master_tag=master_tag)
+                         include_master_blobs=True, master_tag=master_tag, phone_dir=stage / 'phone')
         # Build every necessary asset before publishing anything.
         apk = None
         apk_notes = None

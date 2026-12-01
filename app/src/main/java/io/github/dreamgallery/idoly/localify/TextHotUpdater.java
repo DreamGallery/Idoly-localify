@@ -194,8 +194,8 @@ final class TextHotUpdater {
         Collections.sort(names);
         List<Item> items = new ArrayList<>();
         for (String name : names) {
-            if (StoryCatalog.accepts(name))
-                throw new IllegalArgumentException("剧情目录必须放在 story_catalogs 清单中");
+            if (StoryCatalog.accepts(name) || PhoneSubtitlePack.NAME.equals(name))
+                throw new IllegalArgumentException("附加资源必须使用独立的清单字段");
             long max = maximumFor(name);
             JSONObject entry = files.getJSONObject(name);
             String hash = entry.getString("sha256").toLowerCase(Locale.ROOT);
@@ -204,18 +204,15 @@ final class TextHotUpdater {
             }
             items.add(new Item(name, archive == null ? httpsUrl(entry.getString("url")) : null, hash, max));
         }
-        // Keep the schema-2 ZIP unchanged for older plugins. Catalog sidecars
-        // share hashes, staging, rollback and the installed text version.
+        // Optional attachments use the same staging and rollback as the core archive.
         List<Item> archiveItems = new ArrayList<>(items);
         JSONObject catalogs = StoryCatalog.updates(manifest);
         for (String name : StoryCatalog.NAMES) {
-            if (catalogs.has(name)) {
-                JSONObject entry = catalogs.getJSONObject(name);
-                String hash = entry.getString("sha256").toLowerCase(Locale.ROOT);
-                if (!hash.matches("[0-9a-f]{64}"))
-                    throw new IllegalArgumentException("剧情目录 SHA256 无效：" + name);
-                items.add(new Item(name, httpsUrl(entry.getString("url")), hash, StoryCatalog.LIMIT));
-            }
+            if (catalogs.has(name)) addAttachment(items, name, catalogs.getJSONObject(name), StoryCatalog.LIMIT);
+        }
+        if (manifest.has(PhoneSubtitlePack.MANIFEST_KEY)) {
+            addAttachment(items, PhoneSubtitlePack.NAME, manifest.getJSONObject(PhoneSubtitlePack.MANIFEST_KEY),
+                    PhoneSubtitlePack.LIMIT);
         }
         List<Item> changed = new ArrayList<>();
         for (Item item : items) {
@@ -234,12 +231,12 @@ final class TextHotUpdater {
             for (int index = 0; index < changed.size(); index++) {
                 Item item = changed.get(index);
                 item.staged = stage.resolve("new-" + index).toFile();
-                if (archive == null || StoryCatalog.accepts(item.name))
+                if (item.url != null)
                     total += download(item.url, item.staged, item.maxBytes, item.sha256);
                 if (total > TOTAL_LIMIT) throw new IllegalArgumentException("更新总量超过 1 GiB");
             }
             boolean archiveChanged = false;
-            for (Item item : changed) if (!StoryCatalog.accepts(item.name)) archiveChanged = true;
+            for (Item item : changed) if (item.url == null) archiveChanged = true;
             if (archive != null && archiveChanged) {
                 String archiveHash = archive.getString("sha256").toLowerCase(Locale.ROOT);
                 if (!archiveHash.matches("[0-9a-f]{64}")) {
@@ -257,6 +254,8 @@ final class TextHotUpdater {
             for (Item item : changed) {
                 if (StoryCatalog.accepts(item.name))
                     StoryCatalog.parse(item.name, Files.readAllBytes(item.staged.toPath()));
+                if (PhoneSubtitlePack.NAME.equals(item.name))
+                    PhoneSubtitlePack.validate(item.staged);
                 if (item.name.equals("web-notice.json")) {
                     noticeScripts = NoticeWebViewHook.prepare(item.staged);
                 }
@@ -442,8 +441,15 @@ final class TextHotUpdater {
         Files.deleteIfExists(directory.toPath());
     }
 
+    private static void addAttachment(List<Item> items, String name, JSONObject entry, long maxBytes) throws Exception {
+        String hash = entry.getString("sha256").toLowerCase(Locale.ROOT);
+        if (!hash.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("文件 SHA256 无效：" + name);
+        items.add(new Item(name, httpsUrl(entry.getString("url")), hash, maxBytes));
+    }
+
     private static long maximumFor(String name) {
         if (StoryCatalog.accepts(name)) return StoryCatalog.LIMIT;
+        if (PhoneSubtitlePack.NAME.equals(name)) return PhoneSubtitlePack.LIMIT;
         if (name.equals("dict.json")) return 64L * 1024 * 1024;
         if (name.equals("web-notice.json")) return 32L * 1024 * 1024;
         if (name.equals("master-blobs.bin")) return 256L * 1024 * 1024;

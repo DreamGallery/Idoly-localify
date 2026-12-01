@@ -43,6 +43,7 @@
 #include "story_punctuation.h"
 #include "shop_exchange_description_matcher.h"
 #include "story_bridge.h"
+#include "runtime/phone_subtitles.h"
 #include "font_profile_config.h"
 #include "font_label_geometry.h"
 #include "font_outline_geometry.h"
@@ -3739,6 +3740,7 @@ int hookInit(const char* domainName) {
     // Overlay visibility and temporary previews do not depend on localization.
     installStoryVisibilityHooks();
     if (localizationEnabledForProcess.load()) {
+        localify::phone_subtitles::install([](const char* name) { return symbol<void*>(name); });
         logMasterMethods();
         installTextHooks();
     } else {
@@ -3969,6 +3971,7 @@ Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeInstall(
     if (installerCalled.exchange(true)) return JNI_TRUE;
     localizationEnabledForProcess = translationEnabled == JNI_TRUE;
     story_bridge::initialize(env, clazz);
+    if (localizationEnabledForProcess.load()) localify::phone_subtitles::initialize(env, clazz);
     dumpPath = javaString(env, outputPath);
     octoSettingsPath = dumpPath.substr(0, dumpPath.find_last_of('/')) + "/octo-settings.json";
     resourceRoot = dumpPath.substr(0, dumpPath.find_last_of('/')) + "/resource";

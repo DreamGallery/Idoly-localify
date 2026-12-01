@@ -67,6 +67,51 @@ class BuildTextUpdateTests(unittest.TestCase):
         self.assertEqual(self.build(github_repository="DreamGallery/Idoly-localify-translations"), manifest)
         self.assertEqual(archive.read_bytes(), original)
 
+    def test_phone_attachment_is_versioned_validated_and_kept_out_of_legacy_zip(self):
+        from frozen_release import cache_assets
+        from release_followup import is_text
+        from release_latest import text_attachments
+        from zipfile import ZipFile
+        phone = self.root / 'phone'
+        rows = [{'startMs': 1, 'endMs': 2, 'text': '電話'}]
+        name = 'ai/tel-test.json'
+        for language in ('orig', 'zh-Hans'):
+            path = phone / language / name
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(rows))
+        args = {'phone_dir': phone, 'github_repository': 'owner/repo'}
+        manifest = self.build(**args)
+        version = manifest['version']
+        tag = 'text-' + version
+        archive = self.output / 'phone-subtitles.zip'
+        self.assertEqual(manifest['phone_subtitles'], {
+            'url': f'https://github.com/owner/repo/releases/download/{tag}/phone-subtitles.zip',
+            'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()})
+        self.assertEqual(text_attachments(self.output, 'owner/repo', tag), [archive])
+        with ZipFile(archive) as package:
+            self.assertEqual(set(package.namelist()), {'orig/' + name, 'zh-Hans/' + name})
+        legacy = (self.output / 'text-update.zip').read_bytes()
+        with ZipFile(self.output / 'text-update.zip') as package:
+            self.assertEqual(set(manifest['files']), set(package.namelist()))
+            self.assertNotIn(archive.name, manifest['files'])
+        hashes = cache_assets(self.root / '.analysis', version, self.output)
+        self.assertTrue(is_text({'tag_name': tag, 'assets': [{'name': n} for n in hashes]}))
+        self.assertIn(archive.name, hashes)
+        self.assertEqual(self.build(**args), manifest)
+        (phone / 'zh-Hans' / name).write_text(json.dumps([{**rows[0], 'text': '电话'}]))
+        self.assertNotEqual(self.build(**args)['version'], version)
+        self.assertEqual((self.output / 'text-update.zip').read_bytes(), legacy)
+        (phone / 'zh-Hans' / name).write_text(json.dumps([{**rows[0], 'endMs': 3}]))
+        with self.assertRaisesRegex(ValueError, 'timeline'):
+            self.build(**args)
+        (phone / 'zh-Hans' / name).unlink()
+        self.build(**args)
+        duplicate = phone / 'orig/szk/tel-test.json'
+        duplicate.parent.mkdir()
+        duplicate.write_text(json.dumps(rows))
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            self.build(**args)
+
     def test_master_blob_requires_valid_source_receipt(self):
         with self.assertRaisesRegex(ValueError, "master-tag"):
             self.build(include_master_blobs=True)

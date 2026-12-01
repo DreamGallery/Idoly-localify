@@ -7,6 +7,12 @@ from pathlib import Path
 
 from release_followup import GitHub, TEXT_TAG, is_text
 from story_catalog_payloads import release_catalog_assets
+from phone_subtitle_payload import release_asset as release_phone_asset
+
+
+def text_attachments(output, repository=None, tag=None):
+    manifest = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
+    return release_catalog_assets(output, repository, tag) + release_phone_asset(output, manifest, repository, tag)
 
 
 def sha256(path):
@@ -42,13 +48,13 @@ def publish_latest(repository, output, text_tag, dry_run=False, *, client=None):
             or manifest.get('archive', {}).get('url') != expected_url
             or manifest['archive'].get('sha256') != sha256(archive)):
         raise ValueError('Latest manifest must reference the verified versioned text archive')
-    catalogs = release_catalog_assets(output, repository, text_tag)
+    attachments = text_attachments(output, repository, text_tag)
     if dry_run:
         return {'tag': text_tag, 'published': False}
     client = client or GitHub(repository)
     source = client.request('GET', f'releases/tags/{text_tag}')
     if (not is_text(source) or source.get('tag_name') != text_tag
-            or not verified_assets(source, [archive, manifest_path, *catalogs])):
+            or not verified_assets(source, [archive, manifest_path, *attachments])):
         raise ValueError('Text release is not complete and verified; Latest unchanged')
     mark_latest(client, source)
     return {'tag': text_tag, 'published': True}

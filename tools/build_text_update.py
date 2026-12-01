@@ -23,6 +23,7 @@ from numeric_text_templates import compile_templates
 from home_activity_names import compile_names
 from urllib.parse import urlsplit
 
+import phone_subtitle_payload as phone
 from pipeline import Pipeline
 from font_policy import required_patch_mode
 from story_catalog_payloads import CATALOG_NAMES, LEGACY_CATALOG_NAMES, CATALOG_LIMIT, validate_catalog
@@ -203,7 +204,7 @@ def snapshot(path: Path, limit: int, label: str, require_utf8: bool = False) -> 
 def build(root: Path, output: Path, base_url: str, version: str | None = None,
           include_notice: bool = True, include_stories: bool = False,
           github_repository: str | None = None, include_master_blobs: bool = False,
-          master_tag: Path | None = None) -> dict:
+          master_tag: Path | None = None, phone_dir: Path | None = None) -> dict:
     """Package a byte-for-byte snapshot after the complete pipeline verifies."""
     base_url = validate_base_url(base_url)
     output = validated_output(root, output)
@@ -247,7 +248,12 @@ def build(root: Path, output: Path, base_url: str, version: str | None = None,
         verify_patches(master_tag, orig, root / "translations/master/zh-Hans",
                        {path.stem for path in orig.glob("*.json")}, blob)
         sources["master-blobs.bin"] = snapshot(blob, 256 * 1024 * 1024, "master-blobs.bin")
-    all_sources = {**sources, **catalog_sources}
+    sidecars = dict(catalog_sources)
+    if phone_dir is not None:
+        phone_asset = output / phone.NAME
+        atomic_bytes(phone_asset, phone.pack(phone_dir))
+        sidecars[phone.NAME] = snapshot(phone_asset, phone.MAX_PACK, phone.NAME)
+    all_sources = {**sources, **sidecars}
     if len(all_sources) > MAX_FILES:
         raise ValueError("release exceeds the app file-count limit")
     if sum(size for _, _, size in all_sources.values()) > MAX_TOTAL:
@@ -276,17 +282,20 @@ def build(root: Path, output: Path, base_url: str, version: str | None = None,
             raise ValueError("GitHub release version must be URL-safe")
         files = {name: {"sha256": digest} for name, (_, digest, _) in sources.items()}
         manifest = {"schema_version": 2, "version": version, "files": files}
-    if catalog_sources:
+    if sidecars:
         # Older plugins ignore this optional section and continue to consume
         # the unchanged text ZIP. New plugins commit these files with the text.
-        catalog_entries = {
+        sidecar_entries = {
             name: {"sha256": digest, "url": (
                 f"https://github.com/{github_repository}/releases/download/text-{version}/{name}"
                 if github_repository else f"{base_url}/objects/{digest}/{name}")}
-            for name, (_, digest, _) in catalog_sources.items()}
-        manifest["story_catalogs"] = {name: catalog_entries[name] for name in LEGACY_CATALOG_NAMES}
-        manifest["additional_story_catalogs"] = {
-            name: entry for name, entry in catalog_entries.items() if name not in LEGACY_CATALOG_NAMES}
+            for name, (_, digest, _) in sidecars.items()}
+        if catalog_sources:
+            manifest["story_catalogs"] = {name: sidecar_entries[name] for name in LEGACY_CATALOG_NAMES}
+            manifest["additional_story_catalogs"] = {
+                name: sidecar_entries[name] for name in catalog_sources if name not in LEGACY_CATALOG_NAMES}
+        if phone.NAME in sidecars:
+            manifest[phone.MANIFEST_KEY] = sidecar_entries[phone.NAME]
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if len(manifest_bytes) > MAX_MANIFEST:
         raise ValueError("manifest exceeds the app download limit")
@@ -365,6 +374,7 @@ def main() -> int:
     parser.add_argument("--github-repository", help="Publish schema 2 ZIP assets for owner/repository")
     parser.add_argument("--include-master-blobs", action="store_true")
     parser.add_argument("--master-tag", type=Path)
+    parser.add_argument("--phone-dir", type=Path, help="Phone subtitle tree from the translation repository")
     parser.add_argument("--version", help="Opaque display version; defaults to a content hash")
     parser.add_argument("--omit-notice", action="store_true",
                         help="Publish only dict.json even when the notice asset exists")
@@ -380,7 +390,7 @@ def main() -> int:
         result = build(ROOT, args.output_dir, args.base_url, args.version,
                        include_notice=not args.omit_notice,
                        include_stories=args.include_stories, github_repository=args.github_repository,
-                       include_master_blobs=args.include_master_blobs, master_tag=args.master_tag)
+                       include_master_blobs=args.include_master_blobs, master_tag=args.master_tag, phone_dir=args.phone_dir)
     except (OSError, ValueError, KeyError) as error:
         print(f"Text update release failed: {error}", file=sys.stderr)
         return 1

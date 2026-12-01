@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 
 from import_collaboration import read_csv, safe_files
+from phone_subtitle_payload import TRACK as PHONE_TRACK
 
 JSON_PATHS = ('master', 'notice', 'ui', 'legal', 'story-metadata', 'glossary')
 JSON_DIRS = ('master/orig', 'master/zh-Hans')
@@ -133,6 +134,7 @@ def migration_data_path(path):
 def export_data_path(path):
     if not isinstance(path, str) or '\\' in path or any(p in ('', '.', '..') for p in path.split('/')): return False
     return (path == 'upstream.json' or path in JSON_FILES or
+            (path.startswith('phone/') and bool(PHONE_TRACK.fullmatch(path[6:]))) or
             bool(re.fullmatch(r'master/(?:orig|zh-Hans)/[^/]+\.json', path)) or
             (path.startswith('story/ai/') and path.endswith('.csv')))
 

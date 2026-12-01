@@ -152,6 +152,18 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
         LocalifyOverlayUi.onStoryVisibilityChanged(visible);
     }
 
+    private static boolean selectPhoneSubtitleTrack(String asset) {
+        return PhoneSubtitles.select(asset);
+    }
+
+    private static long updatePhoneSubtitlePosition(long milliseconds) {
+        return PhoneSubtitles.position(milliseconds);
+    }
+
+    private static void setPhoneSubtitleArea(float top, float bottom) {
+        PhoneSubtitles.setArea(top, bottom);
+    }
+
     @Override
     public void initZygote(StartupParam startupParam) {
         modulePath = startupParam.modulePath;
@@ -212,6 +224,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
             System.loadLibrary("idoly_localify");
             nativeConfigureServer(ServerSession.nativeProfile());
             final boolean translationEnabled = TranslationPreferences.active();
+            if (translationEnabled) PhoneSubtitles.configure(dataDir);
             File dictionary = new File(dataDir, "dict.json");
             stage = "准备本地化资源";
             boolean imagesReady = translationEnabled && prepareTranslationAssets(context, dataDir, dictionary);

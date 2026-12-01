@@ -63,6 +63,8 @@ https://github.com/DreamGallery/Idoly-localify-translations/releases/latest/down
 
 包含剧情的发布还提供 `card-stories.json`、`event-stories.json`、`love-stories.json` 和 `bond-stories.json`。清单的 `story_catalogs` 对象保留前三个文件，羁绊目录放在可选的 `additional_story_catalogs` 对象中，兼容仅支持三类目录的旧插件。每项包含绝对 HTTPS `url` 和 `sha256`，GitHub 地址固定到同一次文本发布。目录独立于 ZIP 下载，与文本一起校验、提交和回滚，每份最大 1 MiB；三个基础目录必须齐全。
 
+电话字幕随同一次文本发布提供。清单中的可选字段 `phone_subtitles` 包含 `phone-subtitles.zip` 的 HTTPS 地址和 SHA-256。插件从 0.9.0 起下载并校验这份附件，下次接听或回顾电话时读取对应字幕。
+
 剧情替换优先读取下载的目录，没有本地目录时使用插件内置目录。更新后重新打开替换列表即可看到已下载脚本对应的新卡牌、羁绊和活动，无需重新打包插件。短版脚本不列入替换选择；羁绊和普通活动排除带选项分支的脚本，特殊活动要求入口与播放脚本的选项数量一致。
 
 升级插件时会保留已下载或手动修改的字典。若新字典仅需改变启动时配置（例如诊断开关或字体模式），原生层完整校验后允许保存更新，并提示重启游戏；当前进程的字典和配置保持不变。格式或内容无效仍拒绝更新，原生模块尚未就绪则单独提示，不将这两种情况混为配置不兼容。

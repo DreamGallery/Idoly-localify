@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 from urllib.parse import quote
+from phone_subtitle_payload import NAME as PHONE_ARCHIVE
 from story_catalog_payloads import CATALOG_NAMES, LEGACY_CATALOG_NAMES
 
 TEXT_TAG = re.compile(r'text-[0-9a-f]{16}')
@@ -97,7 +98,7 @@ def dispatch(source, target, tag):
 def is_text(release):
     return (isinstance(release, dict) and bool(TEXT_TAG.fullmatch(release.get('tag_name', '')))
             and not release.get('draft') and not release.get('prerelease')
-            and {a['name'] for a in release.get('assets', [])} in
+            and {a['name'] for a in release.get('assets', [])} - {PHONE_ARCHIVE} in
                 (TEXT_ASSETS, TEXT_ASSETS | set(LEGACY_CATALOG_NAMES), TEXT_ASSETS | set(CATALOG_NAMES)))
 
 
