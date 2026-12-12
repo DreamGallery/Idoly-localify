@@ -1,16 +1,13 @@
 // The original prompts use left alignment and Japanese manual line breaks.
 // Their RectTransforms already span the intended area; center only the text.
-void alignGachaPickupLabels(void* self) {
+void alignGachaPickupLabels(void* self, const std::string& labelName) {
     if (!self || !runtimeInvoke || !objectUnbox) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
     static const auto getAlignment = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_alignment", 0);
     static const auto setAlignment = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_alignment", 1);
-    if (!getName || !getText || !getAlignment || !setAlignment) return;
+    if (!getText || !getAlignment || !setAlignment) return;
     void* error = nullptr;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    const auto labelName = utf8(name);
-    if (error || (labelName != "Description" && labelName != "description")) return;
+    if (labelName != "Description" && labelName != "description") return;
     auto* text = static_cast<Il2CppString*>(runtimeInvoke(getText, self, nullptr, &error));
     if (error || !text) return;
     const auto label = gacha_pickup_layout::classify(textObjectPath(self), utf8(text));

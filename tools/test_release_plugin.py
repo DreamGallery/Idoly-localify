@@ -89,7 +89,7 @@ class PluginReleaseTests(unittest.TestCase):
                 patch.object(publisher, 'publish', side_effect=publish), \
                 patch.object(publisher, 'publish_latest_plugin') as plugin_latest, \
                 patch('release_latest.publish_latest') as text_latest, \
-                patch('story_catalog_payloads.release_catalog_assets', return_value=[]):
+                patch('release_latest.text_attachments', return_value=[]):
             publisher.publish_built_assets('owner/text', '0.7.0', self.apk, 'notes',
                 self.directory, '0123456789abcdef', False, target_commit='b' * 40,
                 plugin_repository='owner/plugin', plugin_commit='a' * 40)

@@ -44,6 +44,7 @@
 #include "shop_exchange_description_matcher.h"
 #include "story_bridge.h"
 #include "runtime/phone_subtitles.h"
+#include "runtime/dialogue_subtitles.h"
 #include "font_profile_config.h"
 #include "font_label_geometry.h"
 #include "font_outline_geometry.h"
@@ -161,6 +162,7 @@ struct TrackedText {
     std::string rendered;
     std::string i18nKey;
     uint64_t generation;
+    bool bilingual;
 };
 std::unordered_map<void*, TrackedText> trackedTexts;
 std::unordered_set<std::string> dumped;
@@ -228,6 +230,7 @@ struct FontBaseline {
     std::string fittedText;
     uint64_t fittedGeneration = 0;
     bool pendingRendererSubmit = false;
+    bool wideDialogue = false;
     bool glyphFontRouteKnown = false;
     bool glyphNumericSymbols = false;
     void* storyOutlineMaterial = nullptr;
@@ -440,14 +443,22 @@ std::string textObjectPath(void* object, std::string_view requiredParent = {}) {
     return result;
 }
 
-bool preservesGameAnimatedText(void* object) {
-    if (!object || !runtimeInvoke) return false;
+std::string tmpObjectName(void* object) {
+    if (!object || !runtimeInvoke) return {};
     static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
-    if (!getName) return false;
+    if (!getName) return {};
     void* error = nullptr;
     auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, object, nullptr, &error));
-    return !error && game_animated_text::preservesOriginal(utf8(name),
+    return error ? std::string{} : utf8(name);
+}
+
+bool animatedLabel(void* object, std::string_view name) {
+    return game_animated_text::preservesOriginal(name,
         [&](std::string_view parent) { return textObjectPath(object, parent); });
+}
+
+bool preservesGameAnimatedText(void* object) {
+    return animatedLabel(object, tmpObjectName(object));
 }
 
 void dump(const char* kind, const std::string& source, const std::string& key = {}, void* textObject = nullptr) {
@@ -613,6 +624,7 @@ Il2CppString* applyStorySwapTitle(void* self, Il2CppString* text) {
     std::lock_guard<std::recursive_mutex> lock(translations.frameMutex());
     if (!self || !text || !stringNew || !gcHandleGetTarget || !gcHandleFree || !gcHandleNewWeak) return text;
     auto found = storySwapLabels.find(self);
+    if (found == storySwapLabels.end() && !activeStorySwapTitles.ready()) return text;
     std::string current = utf8(text);
     if (found != storySwapLabels.end()) {
         auto& tracked = found->second;
@@ -636,7 +648,7 @@ Il2CppString* applyStorySwapTitle(void* self, Il2CppString* text) {
 
 void refreshStorySwapTitle(void* self) {
     std::lock_guard<std::recursive_mutex> lock(translations.frameMutex());
-    if ((!activeStorySwapTitles.ready() && storySwapLabels.empty()) || !runtimeInvoke || !origTmpSetText) return;
+    if ((!activeStorySwapTitles.ready() && !storySwapLabels.count(self)) || !runtimeInvoke || !origTmpSetText) return;
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
     static const auto setText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_text", 1);
     if (!getText || !setText) return;
@@ -896,11 +908,20 @@ void rememberTranslatedText(void* self, Il2CppString* input, Il2CppString* outpu
     if (!self || !input || !output || !gcHandleNewWeak || !gcHandleGetTarget || !gcHandleFree)
         return;
     std::lock_guard<std::recursive_mutex> lock(translations.frameMutex());
+    static unsigned writes = 0;
+    if (trackedTexts.size() > 4096 && ++writes % 256 == 0) {
+        for (auto it = trackedTexts.begin(); it != trackedTexts.end();) {
+            if (!gcHandleGetTarget(it->second.weakHandle)) {
+                gcHandleFree(it->second.weakHandle);
+                it = trackedTexts.erase(it);
+            } else ++it;
+        }
+    }
     const auto resolved = resolvedI18nStrings.find(input);
     const bool keyed = resolved != resolvedI18nStrings.end() &&
         gcHandleGetTarget(resolved->second.weakHandle) == input;
     const std::string source = keyed ? resolved->second.source : utf8(input);
-    const std::string rendered = utf8(output);
+    const std::string rendered = !keyed && input == output ? source : utf8(output);
     auto old = trackedTexts.find(self);
     if (old != trackedTexts.end() && !keyed && source == old->second.rendered &&
         rendered == old->second.rendered && ShopExchangeDescriptionMatcher::mayMatch(old->second.source) &&
@@ -923,24 +944,51 @@ void rememberTranslatedText(void* self, Il2CppString* input, Il2CppString* outpu
     const uint32_t handle = gcHandleNewWeak(self, false);
     if (!handle) return;
     trackedTexts.emplace(self, TrackedText{handle, source, rendered,
-        keyed ? resolved->second.key : std::string(), keyed ? 0 : translations.generation()});
-    if (trackedTexts.size() > 4096) {
-        for (auto it = trackedTexts.begin(); it != trackedTexts.end();) {
-            if (!gcHandleGetTarget(it->second.weakHandle)) {
-                gcHandleFree(it->second.weakHandle);
-                it = trackedTexts.erase(it);
-            } else ++it;
-        }
-    }
+        keyed ? resolved->second.key : std::string(), keyed ? 0 : translations.generation(),
+        localify::dialogue::enabled()});
 }
 
-void refreshTranslatedText(void* self) {
+Il2CppString* styleWideDialogue(void* self, Il2CppString* line, bool paired);
+
+Il2CppString* dialogueText(void* self, std::string_view label, Il2CppString* translated) {
+    if (!localify::dialogue::enabled()) {
+        if (label == "Message Label") {
+            auto old = fontBaselines.find(self);
+            if (old != fontBaselines.end() && old->second.wideDialogue)
+                return styleWideDialogue(self, translated, false);
+        }
+        return translated;
+    }
+    if (!localify::dialogue::candidate(label)) return translated;
+    const auto* role = localify::dialogue::role(textObjectPath(self));
+    if (!role) return translated;
+    auto* result = static_cast<Il2CppString*>(localify::dialogue::annotate(translated, role));
+    if (result != translated) {
+        static const auto setRichText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_richText", 1);
+        if (!setRichText) return translated;
+        bool enabled = true;
+        void* args[] = {&enabled};
+        void* error = nullptr;
+        runtimeInvoke(setRichText, self, args, &error);
+        if (error) result = translated;
+    }
+    return std::string_view(role) == "wide" ? styleWideDialogue(self, result, result != translated) : result;
+}
+
+void refreshTranslatedText(void* self, bool reenabled = false) {
     if (!self || !runtimeInvoke || !origTmpSetText || !stringNew) return;
     const uint64_t generation = translations.generation();
-    if (generation == 1) return;
+    if (generation == 1 && !reenabled) return;
     std::lock_guard<std::recursive_mutex> lock(translations.frameMutex());
     auto it = trackedTexts.find(self);
-    if (it == trackedTexts.end() || it->second.generation == generation) return;
+    if (it == trackedTexts.end()) return;
+    // Only revisit a retained dialogue on page entry. Never restart a live text animation.
+    const bool bilingual = localify::dialogue::enabled();
+    if (it->second.generation == generation || generation == 1) {
+        if (!reenabled || it->second.bilingual == bilingual ||
+            !localify::dialogue::candidate(tmpObjectName(self)) ||
+            !localify::dialogue::role(textObjectPath(self))) return;
+    }
     if (!gcHandleGetTarget || gcHandleGetTarget(it->second.weakHandle) != self) {
         if (gcHandleFree) gcHandleFree(it->second.weakHandle);
         trackedTexts.erase(it);
@@ -976,6 +1024,7 @@ void refreshTranslatedText(void* self) {
         replacement = translateText(self, replacement);
         resolvingI18n = previous;
     }
+    if (bilingual || it->second.bilingual) replacement = dialogueText(self, tmpObjectName(self), replacement);
     if (utf8(replacement) != it->second.rendered) {
         origTmpSetText(self, replacement, const_cast<MethodInfoHead*>(setText));
         routeTmpFontAfterSetter(self);
@@ -985,48 +1034,35 @@ void refreshTranslatedText(void* self) {
         if (reported.fetch_add(1) < 20) LOGI("Refreshed translated TMP label after dictionary reload");
     }
     it->second.generation = generation;
+    it->second.bilingual = bilingual;
+}
+
+template <typename Setter>
+void assignTmpText(void* self, Il2CppString* value, Setter set) {
+    const auto label = tmpObjectName(self);
+    if (animatedLabel(self, label)) {
+        set(value);
+        return;
+    }
+    preserveButtonMinimumWidth(self, value);
+    auto* translated = dialogueText(self, label, applyStorySwapTitle(self, translateText(self, value)));
+    rememberTranslatedText(self, value, translated);
+    set(translated);
+    routeTmpFontAfterSetter(self);
+    restoreStoryNameColor(self);
+    relayoutBondTalkName(self);
 }
 
 void hookTmpSetText(void* self, Il2CppString* value, void* method) {
-    if (preservesGameAnimatedText(self)) {
-        origTmpSetText(self, value, method);
-        return;
-    }
-    preserveButtonMinimumWidth(self, value);
-    auto* translated = applyStorySwapTitle(self, translateText(self, value));
-    rememberTranslatedText(self, value, translated);
-    origTmpSetText(self, translated, method);
-    routeTmpFontAfterSetter(self);
-    restoreStoryNameColor(self);
-    relayoutBondTalkName(self);
+    assignTmpText(self, value, [&](auto* text) { origTmpSetText(self, text, method); });
 }
 
 void hookTmpSetTextOne(void* self, Il2CppString* value, void* method) {
-    if (preservesGameAnimatedText(self)) {
-        origTmpSetTextOne(self, value, method);
-        return;
-    }
-    preserveButtonMinimumWidth(self, value);
-    auto* translated = applyStorySwapTitle(self, translateText(self, value));
-    rememberTranslatedText(self, value, translated);
-    origTmpSetTextOne(self, translated, method);
-    routeTmpFontAfterSetter(self);
-    restoreStoryNameColor(self);
-    relayoutBondTalkName(self);
+    assignTmpText(self, value, [&](auto* text) { origTmpSetTextOne(self, text, method); });
 }
 
 void hookTmpSetTextTwo(void* self, Il2CppString* value, bool syncInput, void* method) {
-    if (preservesGameAnimatedText(self)) {
-        origTmpSetTextTwo(self, value, syncInput, method);
-        return;
-    }
-    preserveButtonMinimumWidth(self, value);
-    auto* translated = applyStorySwapTitle(self, translateText(self, value));
-    rememberTranslatedText(self, value, translated);
-    origTmpSetTextTwo(self, translated, syncInput, method);
-    routeTmpFontAfterSetter(self);
-    restoreStoryNameColor(self);
-    relayoutBondTalkName(self);
+    assignTmpText(self, value, [&](auto* text) { origTmpSetTextTwo(self, text, syncInput, method); });
 }
 
 // OnPreRenderCanvas is called only for dirty UI elements. Schedule a bounded
@@ -1095,23 +1131,24 @@ void refreshCanvasText() {
 
 // Captured labels are fitted before mesh generation, after game layouts.
 // Only the preview buttons change bounds; badges retain original geometry.
-void fitCapturedButtonLabel(void* self) {
+void fitCapturedButtonLabel(void* self, const std::string& label) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
     static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getTransform = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_rectTransform", 0);
     static const auto getParent = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Transform", "get_parent", 0);
     if (!getName || !getTransform || !getParent) return;
     void* error = nullptr;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    const std::string label = utf8(name);
-    if (error || (label != "Label" && label != "Text")) return;
+    if (label != "Label" && label != "Text") return;
     void* transform = runtimeInvoke(getTransform, self, nullptr, &error);
     void* parent = transform ? runtimeInvoke(getParent, transform, nullptr, &error) : nullptr;
     auto* parentName = parent ? static_cast<Il2CppString*>(runtimeInvoke(getName, parent, nullptr, &error)) : nullptr;
     const std::string host = utf8(parentName);
-    const char* costumeId = label == "Label" &&
-        (host == "HideButton" || host == "ReactionButton" || host == "DetermineButton")
-        ? costumeButtonProfile(textObjectPath(self)) : nullptr;
+    std::string path;
+    const char* costumeId = nullptr;
+    if (label == "Label" && (host == "HideButton" || host == "ReactionButton" || host == "DetermineButton")) {
+        path = textObjectPath(self);
+        costumeId = costumeButtonProfile(path);
+    }
     const char* id = costumeId ? costumeId :
         label == "Text" && host == "Noti" ? "shop_new_arrivals" :
         label == "Label" && host == "FloorLabel" ? "item_floor_badge" :
@@ -1121,7 +1158,8 @@ void fitCapturedButtonLabel(void* self) {
     { std::lock_guard<std::mutex> lock(profileMutex); profile = fontProfiles.definition(id); }
     std::string suffix;
     for (const auto& part : profile["path_suffix"]) suffix += "/" + part.get<std::string>();
-    const std::string path = "/" + textObjectPath(self);
+    if (path.empty()) path = textObjectPath(self);
+    path.insert(0, "/");
     if (path.size() < suffix.size() || path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) return;
 
     static const auto getRect = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "RectTransform", "get_rect", 0);
@@ -1247,12 +1285,10 @@ void fitCapturedButtonLabel(void* self) {
 #include "guild_top_layout.inc"
 #include "activity_result_layout.inc"
 
-void refreshLoveEpisodeLabel(void* self) {
+void refreshLoveEpisodeLabel(void* self, const std::string& labelName) {
     if (!self || !runtimeInvoke || !objectUnbox || !origTmpSetText || !stringNew) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     void* error = nullptr;
-    auto* name = getName ? static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error)) : nullptr;
-    if (error || utf8(name) != "EpisodeText" || textObjectPath(self) != love_episode_label::path) return;
+    if (labelName != "EpisodeText" || textObjectPath(self) != love_episode_label::path) return;
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
     static const auto setText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_text", 1);
     auto* current = getText ? static_cast<Il2CppString*>(runtimeInvoke(getText, self, nullptr, &error)) : nullptr;
@@ -1361,11 +1397,9 @@ void refreshDefaultUiFont(void* self) {
 // The shared header has ample room for three Chinese characters at 26pt.
 // Scope by the captured label path and original bounds; its adjacent level
 // number remains governed by the existing original-font policy.
-void sizeHeaderManagerLabel(void* self) {
+void sizeHeaderManagerLabel(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
-    auto* name = static_cast<Il2CppString*>(readFontProperty(self,
-        "UnityEngine.CoreModule.dll","UnityEngine","Object","get_name"));
-    if (utf8(name) != "ManagerLabel" || textObjectPath(self) !=
+    if (labelName != "ManagerLabel" || textObjectPath(self) !=
         "WindowSystem/WindowRoot/HeaderCanvas/ContentArea/HeaderRoot/ManagerLevel/ManagerLabel") return;
     const auto property = [&](const char* key) {
         return readFontProperty(self,"Unity.TextMeshPro.dll","TMPro","TMP_Text",key);
@@ -1389,11 +1423,9 @@ void sizeHeaderManagerLabel(void* self) {
 // The opening title is authored at 140pt in an 840x478 box, with explicit
 // line breaks and overflow enabled. Longer translations and taller replacement
 // metrics must fit that same box instead of overlapping the description.
-void fitStoryOpeningTitle(void* self) {
+void fitStoryOpeningTitle(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
-    auto* name = static_cast<Il2CppString*>(readFontProperty(self,
-        "UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name"));
-    if (utf8(name) != "Title" || storySwapTitleRole(textObjectPath(self)) != 4) return;
+    if (labelName != "Title" || storySwapTitleRole(textObjectPath(self)) != 4) return;
     const auto property = [&](const char* key) {
         return readFontProperty(self, "Unity.TextMeshPro.dll", "TMPro", "TMP_Text", key);
     };
@@ -1434,20 +1466,21 @@ void localizeTmpPreRender(void* self, void* method) {
     registerTmpUi(self);
     refreshTranslatedText(self);
     refreshStorySwapTitle(self);
-    refreshLoveEpisodeLabel(self);
+    const auto label = tmpObjectName(self);
+    refreshLoveEpisodeLabel(self, label);
     // Resolve after set_text and again after prefab font resets, before mesh creation.
     refreshDefaultUiFont(self);
-    sizeHeaderManagerLabel(self);
-    fitStoryOpeningTitle(self);
+    sizeHeaderManagerLabel(self, label);
+    fitStoryOpeningTitle(self, label);
     applyStorySubtitleLayout(self);
-    fitPanoramaLabels(self);
-    alignGallerySearchFooter(self);
-    alignLoveMissionLabels(self);
-    alignGachaPickupLabels(self);
-    alignGuildTopTitles(self);
-    alignGuildPointNumbers(self);
-    alignActivityReceiveName(self);
-    alignActivityResultAile(self);
+    fitPanoramaLabels(self, label);
+    alignGallerySearchFooter(self, label);
+    alignLoveMissionLabels(self, label);
+    alignGachaPickupLabels(self, label);
+    alignGuildTopTitles(self, label);
+    alignGuildPointNumbers(self, label);
+    alignActivityReceiveName(self, label);
+    alignActivityResultAile(self, label);
     if (self && fontProfileGeneration.load() > 1 && runtimeInvoke) {
         std::lock_guard<std::recursive_mutex> lock(translations.frameMutex());
         auto* baseline = fontBaseline(self);
@@ -1474,8 +1507,7 @@ void localizeTmpPreRender(void* self, void* method) {
         static const auto getParent = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Transform", "get_parent", 0);
         if (getName && getSize && getRectTransform && getParent) {
             void* exception = nullptr;
-            auto* label = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &exception));
-            if (!exception && utf8(label) == "Name") {
+            if (!exception && label == "Name") {
                 void* sizeBox = runtimeInvoke(getSize, self, nullptr, &exception);
                 const float size = sizeBox ? *static_cast<float*>(objectUnbox(sizeBox)) : 0.0f;
                 if (!exception && std::fabs(size - 40.0f) < 1.0f) {
@@ -1493,7 +1525,7 @@ void localizeTmpPreRender(void* self, void* method) {
                     }
                 }
             }
-            if (!exception && homeRankOrSupportLayoutCandidate(utf8(label), translations.options().fontMode == FontMode::ReplaceAll)) {
+            if (!exception && homeRankOrSupportLayoutCandidate(label, translations.options().fontMode == FontMode::ReplaceAll)) {
                 static const auto getRect = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "RectTransform", "get_rect", 0);
                 static const auto getAuto = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_enableAutoSizing", 0);
                 static const auto setAuto = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_enableAutoSizing", 1);
@@ -1507,7 +1539,7 @@ void localizeTmpPreRender(void* self, void* method) {
                 void* rectBox = getRect && transform ? runtimeInvoke(getRect, transform, nullptr, &exception) : nullptr;
                 const auto* rect = rectBox ? static_cast<float*>(objectUnbox(rectBox)) : nullptr;
                 const std::string host = utf8(grandparentName);
-                if (!exception && rect && utf8(label) == "Rank" && utf8(parentName) == "Button" &&
+                if (!exception && rect && label == "Rank" && utf8(parentName) == "Button" &&
                     (host == "HomeVenusRankButton" || host == "HomeCompanyButton") &&
                     std::fabs(rect[2] - 152.0f) < 1.0f &&
                     std::fabs(rect[3] - 48.0f) < 1.0f && getAuto && setAuto && setSize && getPreferred) {
@@ -1534,7 +1566,7 @@ void localizeTmpPreRender(void* self, void* method) {
                     }
                     if (exception) LOGE("Cannot size home rank label");
                 }
-                if (!exception && rect && utf8(label) == "Label" &&
+                if (!exception && rect && label == "Label" &&
                     utf8(parentName) == "CardSupport" && host == "Card") {
                     static const auto setBounds = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "RectTransform", "SetSizeWithCurrentAnchors", 2);
                     static const auto getPosition = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "RectTransform", "get_anchoredPosition", 0);
@@ -1585,9 +1617,9 @@ void localizeTmpPreRender(void* self, void* method) {
             }
         }
     }
-    fitCapturedButtonLabel(self);
+    fitCapturedButtonLabel(self, label);
     applyPortraitNameLayout(self);
-    centerLoveHomeDialogue(self);
+    centerLoveHomeDialogue(self, label);
     StoryPunctuationScope punctuation(self);
     origTmpPreRender(self, method);
     synchronizeTmpRendererMaterial(self);
@@ -1697,7 +1729,8 @@ bool tryResourceLoad(Il2CppString* resourceName, void* onComplete) {
     const std::string name = utf8(resourceName);
     const uint64_t playbackGeneration = name.compare(0, 4, "adv_") == 0
         ? resetStorySwapPlayback() : storySwapPlaybackGeneration.load();
-    if (name.find("adv_") != std::string::npos) {
+    if (name.compare(0, 4, "adv_") == 0) {
+        localify::dialogue::selectStory(name);
         LOGI("Octo adventure request: %.160s", name.c_str());
     }
     if (translations.options().resourceReplace && name.size() >= 4 &&
@@ -1745,6 +1778,7 @@ bool tryResourceLoad(Il2CppString* resourceName, void* onComplete) {
         if (loaded) {
             auto* invoke = classGetMethodFromName(objectGetClass(onComplete), "Invoke", 2);
             if (invoke) {
+                if (loadedAlias) localify::dialogue::selectStory(alias);
                 void* args[] = {stringNew(contents.c_str()), nullptr};
                 void* exception = nullptr;
                 runtimeInvoke(invoke, onComplete, args, &exception);
@@ -1762,6 +1796,7 @@ bool tryResourceLoad(Il2CppString* resourceName, void* onComplete) {
                     LOGI("Replaced Octo resource: %s", name.c_str());
                     return true;
                 }
+                if (loadedAlias) localify::dialogue::selectStory(name);
                 LOGE("Octo resource callback failed: %s", name.c_str());
             }
         }
@@ -1791,7 +1826,7 @@ void* findClass(const char* imageName, const char* nameSpace, const char* classN
     for (size_t i = 0; i < count; ++i) {
         void* image = assemblyGetImage(assemblies[i]);
         const char* currentName = image ? imageGetName(image) : nullptr;
-        if (!currentName || std::string(currentName) != imageName) continue;
+        if (!currentName || std::strcmp(currentName, imageName) != 0) continue;
         return classFromName(image, nameSpace, className);
     }
     return nullptr;
@@ -1901,7 +1936,7 @@ void localizeTmpOnEnable(void* self) {
         resolvingI18n = current;
         translateText(self, current);
         resolvingI18n = previous;
-        refreshTranslatedText(self);
+        refreshTranslatedText(self, true);
         return;
     }
     preserveButtonMinimumWidth(self, current);
@@ -2416,6 +2451,7 @@ bool setCachedFontRetention(void* object, bool retained) {
     return !error;
 }
 
+#include "wide_dialogue_layout.inc"
 #include "standalone_font_bundle.inc"
 
 void* loadedCjkFont(bool independentReplacement = false, bool rounded = false) {
@@ -2697,7 +2733,14 @@ bool normalizePickerFaceInfo(void* replacement, void* original) {
 
 void* readFontProperty(void* object, const char* assembly, const char* ns, const char* type, const char* name) {
     if (!object) return nullptr;
-    const auto method = methodInfo(assembly, ns, type, name, 0);
+    // These are fixed plugin call sites. Only the accessor is stable, not
+    // its return value (the game can replace a font during a mesh rebuild).
+    static thread_local std::unordered_map<std::string, const MethodInfoHead*> getters;
+    std::string key;
+    key.reserve(96);
+    key.append(assembly).append(":").append(ns).append(":").append(type).append(":").append(name);
+    auto& method = getters[key];
+    if (!method) method = methodInfo(assembly, ns, type, name, 0);
     void* error = nullptr;
     void* value = method && runtimeInvoke ? runtimeInvoke(method, object, nullptr, &error) : nullptr;
     return error ? nullptr : value;
@@ -3740,6 +3783,7 @@ int hookInit(const char* domainName) {
     // Overlay visibility and temporary previews do not depend on localization.
     installStoryVisibilityHooks();
     if (localizationEnabledForProcess.load()) {
+        localify::dialogue::install([](const char* name) { return symbol<void*>(name); });
         localify::phone_subtitles::install([](const char* name) { return symbol<void*>(name); });
         logMasterMethods();
         installTextHooks();
@@ -3837,6 +3881,10 @@ Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeApplyFontProfiles(JNI
     fontProfiles = std::move(candidate);
     fontProfileGeneration.fetch_add(1);
     return JNI_TRUE;
+}
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeSetBilingual(JNIEnv*, jclass, jboolean value) {
+    localify::dialogue::setBilingual(value == JNI_TRUE);
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeResetFontProfiles(JNIEnv*, jclass) {
@@ -3967,11 +4015,14 @@ Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeCancelPhotoThumbnails
 extern "C" JNIEXPORT jboolean JNICALL
 Java_io_github_dreamgallery_idoly_localify_HookEntry_nativeInstall(
     JNIEnv* env, jclass clazz, jstring libraryPath, jstring dictionaryPath, jstring outputPath,
-    jboolean runtimeImagesReady, jboolean translationEnabled) {
+    jboolean runtimeImagesReady, jboolean translationEnabled, jboolean bilingual) {
     if (installerCalled.exchange(true)) return JNI_TRUE;
     localizationEnabledForProcess = translationEnabled == JNI_TRUE;
     story_bridge::initialize(env, clazz);
-    if (localizationEnabledForProcess.load()) localify::phone_subtitles::initialize(env, clazz);
+    if (localizationEnabledForProcess.load()) {
+        localify::dialogue::initialize(env, clazz, bilingual == JNI_TRUE);
+        localify::phone_subtitles::initialize(env, clazz);
+    }
     dumpPath = javaString(env, outputPath);
     octoSettingsPath = dumpPath.substr(0, dumpPath.find_last_of('/')) + "/octo-settings.json";
     resourceRoot = dumpPath.substr(0, dumpPath.find_last_of('/')) + "/resource";

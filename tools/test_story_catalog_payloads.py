@@ -1,6 +1,7 @@
 """Exercise catalog update boundaries and backward-compatible release packaging."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,8 +54,12 @@ class StoryCatalogPayloadTests(unittest.TestCase):
             stories = root.parent / 'HoshimiToolkit/cache/local-files/resource'
             stories.mkdir(parents=True)
             (stories / 'adv_card_test_01.txt').write_text('故事')
+            csv_dir = root.parent / 'HoshimiToolkit/cache/csv'
+            csv_dir.mkdir(parents=True)
+            (csv_dir / 'adv_card_test_01.csv').write_text('id,text,trans\n1,物語,故事\n')
             output = root / '.analysis/release'
-            with patch.object(release.Pipeline, 'run', return_value={}), \
+            with patch.dict(os.environ, IDOLY_STORY_OUTPUT_DIR=str(stories), IDOLY_STORY_CSV_DIR=str(csv_dir)), \
+                    patch.object(release.Pipeline, 'run', return_value={}), \
                     patch.object(release.Pipeline, 'names', return_value=['adv_card_test_01']):
                 first = release.build(root, output, 'https://example.org', include_stories=True,
                                       github_repository='owner/repo')
@@ -68,7 +73,7 @@ class StoryCatalogPayloadTests(unittest.TestCase):
                 paths = release_catalog_assets(output, 'owner/repo', 'text-' + first['version'])
                 self.assertEqual([p.name for p in paths], list(CATALOG_NAMES))
                 hashes = cache_assets(root / '.analysis', first['version'], output)
-                self.assertEqual(set(hashes), {'manifest.json', 'text-update.zip', *CATALOG_NAMES})
+                self.assertEqual(set(hashes), {'manifest.json', 'text-update.zip', 'dialogue-subtitles.zip', *CATALOG_NAMES})
                 cached_assets(root / '.analysis', {'text_version': first['version'], 'assets': hashes})
                 card = assets / 'card-stories.json'
                 value = json.loads(card.read_text())

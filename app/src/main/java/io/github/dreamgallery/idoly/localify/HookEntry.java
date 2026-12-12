@@ -34,7 +34,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
     private static String modulePath;
 
     private static native boolean nativeInstall(String il2cppPath, String dictionaryPath, String dumpPath,
-                                                boolean runtimeImagesReady, boolean translationEnabled);
+                                                boolean runtimeImagesReady, boolean translationEnabled, boolean bilingual);
     private static native boolean nativeReloadDictionary(String dictionaryPath);
     private static native int nativeUpdateDictionary(String dictionaryPath, boolean deferApply);
     private static native boolean nativeValidateMasterBlobs(String path);
@@ -44,6 +44,7 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
     private static native String nativeGetFontProfiles();
     private static native boolean nativeApplyFontProfiles(String json);
     private static native boolean nativeResetFontProfiles();
+    private static native void nativeSetBilingual(boolean enabled);
     private static native String nativeGetPreviewAccess();
     private static native boolean nativeSetPreviewAccess(int category, boolean enabled);
     private static native void nativeClearPreviewAppearances();
@@ -147,9 +148,29 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
         return NATIVE_READY.get() && nativeResetFontProfiles();
     }
 
+    static void setBilingual(boolean enabled) {
+        if (NATIVE_READY.get() && TranslationPreferences.active()) nativeSetBilingual(enabled);
+    }
+
     // Called by the native ADV playback lifecycle bridge.
     private static void onStoryVisibilityChanged(boolean visible) {
         LocalifyOverlayUi.onStoryVisibilityChanged(visible);
+    }
+
+    private static void selectDialogueStory(String filename) {
+        DialoguePack.selectStory(filename);
+    }
+
+    private static String annotateDialogue(String role, String text) {
+        return DialoguePack.annotate(role, text);
+    }
+
+    private static boolean selectMovieSubtitleTrack(String asset) {
+        return MovieSubtitles.select(asset);
+    }
+
+    private static long updateMovieSubtitlePosition(long ms, float upper, float lower) {
+        return MovieSubtitles.position(ms, upper, lower);
     }
 
     private static boolean selectPhoneSubtitleTrack(String asset) {
@@ -224,7 +245,10 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
             System.loadLibrary("idoly_localify");
             nativeConfigureServer(ServerSession.nativeProfile());
             final boolean translationEnabled = TranslationPreferences.active();
-            if (translationEnabled) PhoneSubtitles.configure(dataDir);
+            if (translationEnabled) {
+                PhoneSubtitles.configure(dataDir);
+                DialoguePack.configure(dataDir);
+            }
             File dictionary = new File(dataDir, "dict.json");
             stage = "准备本地化资源";
             boolean imagesReady = translationEnabled && prepareTranslationAssets(context, dataDir, dictionary);
@@ -236,7 +260,8 @@ public final class HookEntry implements IXposedHookLoadPackage, IXposedHookZygot
             File il2cpp = new File(context.getApplicationInfo().nativeLibraryDir, "libil2cpp.so");
             stage = "安装游戏 Hook";
             boolean ok = nativeInstall(il2cpp.getAbsolutePath(), dictionary.getAbsolutePath(),
-                new File(dataDir, "dump.jsonl").getAbsolutePath(), imagesReady, translationEnabled);
+                new File(dataDir, "dump.jsonl").getAbsolutePath(), imagesReady, translationEnabled,
+                TranslationPreferences.bilingual(context));
             if (!ok) throw new IllegalStateException("Native installation failed");
             NATIVE_READY.set(true);
             GraphicsSettingsUi.restoreSaved(context);

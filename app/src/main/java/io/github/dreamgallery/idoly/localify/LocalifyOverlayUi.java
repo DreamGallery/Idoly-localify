@@ -66,6 +66,7 @@ final class LocalifyOverlayUi {
     static void onStoryVisibilityChanged(boolean visible) {
         MAIN.post(() -> {
             storyVisible = visible;
+            if (!visible) MovieSubtitles.clear();
             if (visible) expanded = false;
             sync();
         });
@@ -81,12 +82,14 @@ final class LocalifyOverlayUi {
                     manuallyHidden = false;
                     current = new WeakReference<>(activity);
                     PhoneSubtitles.resume(activity);
+                    MovieSubtitles.resume(activity);
                     sync();
                 });
             }
             @Override public void onActivityPaused(Activity activity) {
                 MAIN.post(() -> {
                     PhoneSubtitles.pause(activity);
+                    MovieSubtitles.pause(activity);
                     FontProfileEditor.close(activity, activity.isFinishing() || activity.isDestroyed());
                     if (current.get() == activity) {
                         if (AccountFilePicker.isOpenFor(activity) && !activity.isFinishing()) removeOverlay();
@@ -97,6 +100,7 @@ final class LocalifyOverlayUi {
             @Override public void onActivityDestroyed(Activity activity) {
                 MAIN.post(() -> {
                     PhoneSubtitles.pause(activity);
+                    MovieSubtitles.pause(activity);
                     FontProfileEditor.close(activity, true);
                     if (current.get() == activity) {
                         remove();

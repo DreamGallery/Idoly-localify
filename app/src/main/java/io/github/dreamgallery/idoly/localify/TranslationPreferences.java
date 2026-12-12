@@ -12,6 +12,12 @@ final class TranslationPreferences {
     }
 
     static void initialize(Context context) { sessionEnabled = enabled(context); }
+    static boolean bilingual(Context context) { return prefs(context).getBoolean("bilingual", false); }
+    static void setBilingual(Context context, boolean enabled) {
+        if (!prefs(context).edit().putBoolean("bilingual", enabled).commit())
+            throw new IllegalStateException("无法保存双语字幕开关");
+        HookEntry.setBilingual(enabled);
+    }
     static boolean active() { return sessionEnabled; }
     static boolean enabled(Context context) { return prefs(context).getBoolean("enabled", true); }
     static boolean deleted(Context context) { return prefs(context).getBoolean("files_deleted", false); }

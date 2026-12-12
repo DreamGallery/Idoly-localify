@@ -24,6 +24,7 @@ from home_activity_names import compile_names
 from urllib.parse import urlsplit
 
 import phone_subtitle_payload as phone
+import dialogue_payload as dialogue
 from pipeline import Pipeline
 from font_policy import required_patch_mode
 from story_catalog_payloads import CATALOG_NAMES, LEGACY_CATALOG_NAMES, CATALOG_LIMIT, validate_catalog
@@ -204,7 +205,7 @@ def snapshot(path: Path, limit: int, label: str, require_utf8: bool = False) -> 
 def build(root: Path, output: Path, base_url: str, version: str | None = None,
           include_notice: bool = True, include_stories: bool = False,
           github_repository: str | None = None, include_master_blobs: bool = False,
-          master_tag: Path | None = None, phone_dir: Path | None = None) -> dict:
+          master_tag: Path | None = None, phone_dir: Path | None = None, movie_dir: Path | None = None) -> dict:
     """Package a byte-for-byte snapshot after the complete pipeline verifies."""
     base_url = validate_base_url(base_url)
     output = validated_output(root, output)
@@ -253,6 +254,14 @@ def build(root: Path, output: Path, base_url: str, version: str | None = None,
         phone_asset = output / phone.NAME
         atomic_bytes(phone_asset, phone.pack(phone_dir))
         sidecars[phone.NAME] = snapshot(phone_asset, phone.MAX_PACK, phone.NAME)
+    if movie_dir is not None and not include_stories:
+        raise ValueError("Movie subtitles require --include-stories")
+    if include_stories:
+        data = dialogue.pack(pipeline.csv_dir, names, root / "translations/master", movie_dir)
+        if data:
+            attachment = output / dialogue.NAME
+            atomic_bytes(attachment, data)
+            sidecars[dialogue.NAME] = snapshot(attachment, dialogue.MAX_PACK, dialogue.NAME)
     all_sources = {**sources, **sidecars}
     if len(all_sources) > MAX_FILES:
         raise ValueError("release exceeds the app file-count limit")
@@ -294,6 +303,8 @@ def build(root: Path, output: Path, base_url: str, version: str | None = None,
             manifest["story_catalogs"] = {name: sidecar_entries[name] for name in LEGACY_CATALOG_NAMES}
             manifest["additional_story_catalogs"] = {
                 name: sidecar_entries[name] for name in catalog_sources if name not in LEGACY_CATALOG_NAMES}
+        if dialogue.NAME in sidecars:
+            manifest[dialogue.MANIFEST_KEY] = sidecar_entries[dialogue.NAME]
         if phone.NAME in sidecars:
             manifest[phone.MANIFEST_KEY] = sidecar_entries[phone.NAME]
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -375,6 +386,7 @@ def main() -> int:
     parser.add_argument("--include-master-blobs", action="store_true")
     parser.add_argument("--master-tag", type=Path)
     parser.add_argument("--phone-dir", type=Path, help="Phone subtitle tree from the translation repository")
+    parser.add_argument("--movie-dir", type=Path, help="Movie subtitle tree from the translation repository")
     parser.add_argument("--version", help="Opaque display version; defaults to a content hash")
     parser.add_argument("--omit-notice", action="store_true",
                         help="Publish only dict.json even when the notice asset exists")
@@ -390,7 +402,8 @@ def main() -> int:
         result = build(ROOT, args.output_dir, args.base_url, args.version,
                        include_notice=not args.omit_notice,
                        include_stories=args.include_stories, github_repository=args.github_repository,
-                       include_master_blobs=args.include_master_blobs, master_tag=args.master_tag, phone_dir=args.phone_dir)
+                       include_master_blobs=args.include_master_blobs, master_tag=args.master_tag,
+                       phone_dir=args.phone_dir, movie_dir=args.movie_dir)
     except (OSError, ValueError, KeyError) as error:
         print(f"Text update release failed: {error}", file=sys.stderr)
         return 1

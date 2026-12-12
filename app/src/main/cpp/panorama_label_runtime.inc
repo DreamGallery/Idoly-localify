@@ -26,18 +26,15 @@ void* getComponentByType(void* component, const char* assembly, const char* ns, 
 }
 
 
-void fitPanoramaLabels(void* self) {
+void fitPanoramaLabels(void* self, const std::string& leaf) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox ||
         !stringNew || !classGetType || !typeGetObject) return;
     static bool running = false;
     if (running) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
     void* error = nullptr;
-    if (!getName || !getText) return;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    const auto leaf = utf8(name);
-    if (error || (leaf != "360" && leaf != "LIVE")) return;
+    if (!getText) return;
+    if (leaf != "360" && leaf != "LIVE") return;
     const auto path = textObjectPath(self);
     if (panorama_font_labels::labelLeaf(path) != leaf) return;
     const bool musicTitle = path == std::string(panorama_font_labels::musicTitleRoot) + leaf;

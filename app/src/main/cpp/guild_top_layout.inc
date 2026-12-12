@@ -37,14 +37,12 @@ std::string guildMedalRenderedText(void* self, const std::string& plain) {
 
 // These two titles have different left-pivot bounds in the original prefab.
 // Center each existing text box in its own tile, preserving vertical placement.
-void alignGuildTopTitles(void* self) {
+void alignGuildTopTitles(void* self, const std::string& labelName) {
     if (!self || !runtimeInvoke || !objectUnbox) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
-    if (!getName || !getText) return;
+    if (!getText) return;
     void* error = nullptr;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    if (error || utf8(name) != "Title" || !guildTopButtonTitle(textObjectPath(self))) return;
+    if (labelName != "Title" || !guildTopButtonTitle(textObjectPath(self))) return;
     auto* text = static_cast<Il2CppString*>(runtimeInvoke(getText, self, nullptr, &error));
     if (error || (utf8(text) != "联盟演唱会" && utf8(text) != "工作人员培养")) return;
     static const auto getTransform = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_rectTransform", 0);
@@ -87,13 +85,11 @@ void alignGuildTopTitles(void* self) {
     if (error) LOGE("Cannot center Guild top tile title");
 }
 
-void alignGuildPointNumbers(void* self) {
+void alignGuildPointNumbers(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || translations.options().fontMode != FontMode::ReplaceUi ||
         !runtimeInvoke || !objectUnbox || !stringNew) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     void* error = nullptr;
-    auto* name = getName ? static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error)) : nullptr;
-    if (error || utf8(name) != "Point") return;
+    if (labelName != "Point") return;
     using guild_points_layout::Kind;
     const auto kind = guild_points_layout::classify(textObjectPath(self));
     if (kind != Kind::Ranking) return;

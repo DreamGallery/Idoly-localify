@@ -14,7 +14,7 @@ target_compile_options(idoly_runtime_core PRIVATE -O2)
 
 add_library(idoly_localify SHARED localify.cpp runtime/preview_access.cpp runtime/photo_experiments.cpp
     runtime/graphics_settings.cpp runtime/frame_dispatch.cpp runtime/account_snapshot.cpp runtime/server_route.cpp
-    runtime/phone_subtitles.cpp)
+    runtime/phone_subtitles.cpp runtime/dialogue_subtitles.cpp)
 target_compile_features(idoly_localify PRIVATE cxx_std_17)
 # Optimize dictionary and MasterDB parsing in all build types.
 target_compile_options(idoly_localify PRIVATE -O2)

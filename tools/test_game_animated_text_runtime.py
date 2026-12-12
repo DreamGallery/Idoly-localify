@@ -25,7 +25,10 @@ class GameAnimatedTextRuntimeTests(unittest.TestCase):
     def test_original_text_mesh_and_animation_survive_all_tmp_entry_points(self):
         source = (ROOT / 'app/src/main/cpp/localify.cpp').read_text()
         hooks = ''.join(function(source, signature) for signature in (
+            'std::string tmpObjectName(void* object)',
+            'bool animatedLabel(void* object, std::string_view name)',
             'bool preservesGameAnimatedText(void* object)',
+            'template <typename Setter>\nvoid assignTmpText(void* self, Il2CppString* value, Setter set)',
             'void hookTmpSetText(void* self, Il2CppString* value, void* method)',
             'void hookTmpSetTextOne(void* self, Il2CppString* value, void* method)',
             'void hookTmpSetTextTwo(void* self, Il2CppString* value, bool syncInput, void* method)',
@@ -35,6 +38,8 @@ class GameAnimatedTextRuntimeTests(unittest.TestCase):
             'int32_t hookTmp3dSetArraySizes(void* self, void* array, void* method)',
             'void refreshCanvasText()',
         ))
+        route = (ROOT / 'app/src/main/cpp/runtime/dialogue_subtitles.cpp').read_text()
+        hooks += function(route, 'const char* role(std::string_view path)')
         fixture = r'''
 #include <cassert>
 #include <atomic>
@@ -94,6 +99,7 @@ void origTmpSetTextTwo(void* object, Il2CppString* value, bool sync, void* metho
 void preserveButtonMinimumWidth(void*, Il2CppString*) { ++mutations; }
 Il2CppString* translateText(void*, Il2CppString*) { ++mutations; return &translated; }
 Il2CppString* applyStorySwapTitle(void*, Il2CppString* value) { ++mutations; return value; }
+Il2CppString* dialogueText(void*, std::string_view, Il2CppString* value) { return value; }
 void rememberTranslatedText(void*, Il2CppString*, Il2CppString*) { ++mutations; }
 void routeTmpFontAfterSetter(void*) { ++mutations; }
 void restoreStoryNameColor(void*) { ++mutations; }
@@ -150,6 +156,12 @@ bool isTmpUi(void* object) { return object != nullptr; }
 '''
         checks = r'''
 int main() {
+    const std::string suffix = "/UI/Canvas/Root/UI Layer/Message Area/Message Container/Message Label";
+    assert(std::string_view(role("Story/ADVEnginePresenter(Clone)/ADVEngine" + suffix)) == "wide");
+    assert(std::string_view(role("Story/VerticalADVEngine" + suffix)) == "ordinary");
+    assert(std::string_view(role("Story/Love UI/Message Area/Message Container/Message Root/Message Text")) == "love");
+    assert(role("Player/ADVCaptureCanvas/ADVEngine" + suffix) == nullptr);
+    assert(role("Player/ADVEngine/UI/Canvas/Name Label") == nullptr);
     Label dialogue;
     int method = 1, originalArray = 2;
     Il2CppString first{"はい"}, second{"次の台詞\n二行目"};

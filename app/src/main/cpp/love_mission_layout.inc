@@ -2,7 +2,7 @@
 // compensates with different button positions. Their Chinese labels both have
 // two characters: align the whole receive button to its sibling, including its
 // hit target. Keep the game's child fitting and vertical placement intact.
-void alignLoveMissionLabels(void* self) {
+void alignLoveMissionLabels(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox || !stringNew) return;
     static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getTransform = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Component", "get_transform", 0);
@@ -10,8 +10,7 @@ void alignLoveMissionLabels(void* self) {
     static const auto getText = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_text", 0);
     if (!getName || !getTransform || !getParent || !getText) return;
     void* error = nullptr;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    if (error || utf8(name) != "Text") return;
+    if (labelName != "Text") return;
     void* transform = runtimeInvoke(getTransform, self, nullptr, &error);
     void* parent = !error && transform ? runtimeInvoke(getParent, transform, nullptr, &error) : nullptr;
     auto* hostName = !error && parent ? static_cast<Il2CppString*>(runtimeInvoke(getName, parent, nullptr, &error)) : nullptr;

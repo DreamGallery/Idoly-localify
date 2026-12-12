@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from zipfile import ZipFile
 from unittest.mock import patch
 
 import build_text_update as release
@@ -223,10 +224,31 @@ class BuildTextUpdateTests(unittest.TestCase):
         story_dir = self.root.parent / "HoshimiToolkit/cache/local-files/resource"
         story_dir.mkdir(parents=True)
         content = {"adv_main_01.txt": "剧情一", "adv_campaign_01-02.txt": "剧情二"}
+        csv_dir = self.root.parent / "HoshimiToolkit/cache/csv"
+        csv_dir.mkdir(parents=True)
         for name, value in content.items():
             (story_dir / name).write_text(value, encoding="utf-8")
+            (csv_dir / (name[:-4] + ".csv")).write_text(f"id,text,trans\n1,日本語,{value}\n")
         with patch.object(release.Pipeline, "names", return_value=[name[:-4] for name in content]):
             manifest = self.build(include_stories=True)
+        entry = manifest["dialogue_subtitles"]
+        archive = self.output / "dialogue-subtitles.zip"
+        self.assertEqual(entry["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.assertTrue(entry["url"].endswith("/dialogue-subtitles.zip"))
+        movie_dir = self.root.parent / "translations/movie"
+        path = movie_dir / "wide/mov_adv_test.json"
+        path.parent.mkdir(parents=True)
+        row = dict(startMs=30, endMs=100, original="青空", text="蓝天")
+        with patch.object(release.Pipeline, "names", return_value=[name[:-4] for name in content]):
+            path.write_text(json.dumps([row]))
+            first = self.build(include_stories=True, movie_dir=movie_dir)
+            with ZipFile(archive) as z:
+                track = json.loads(z.read("movie/mov_adv_test.json"))
+            self.assertEqual(track, {"layout": "wide", "cues": [{"startMs": 30, "endMs": 100, "text": "蓝天"}]})
+            path.write_text(json.dumps([{**row, "text": "晴空"}]))
+            second = self.build(include_stories=True, movie_dir=movie_dir)
+            self.assertNotEqual(first["version"], second["version"])
+            self.assertEqual(second["version"], self.build(include_stories=True, movie_dir=movie_dir)["version"])
         self.assertEqual(set(manifest["files"]),
                          {"dict.json", "web-notice.json", *(f"resource/{name}" for name in content)})
         for name in content:

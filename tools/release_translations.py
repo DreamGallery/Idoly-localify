@@ -160,12 +160,13 @@ def resume_frozen_publication(repo, repository, work, *, plugin_repository=PLUGI
     from frozen_release import load_receipt, receipt_commit, cached_assets
     from story_catalog_payloads import CATALOG_NAMES
     from phone_subtitle_payload import NAME as PHONE_ARCHIVE
+    from dialogue_payload import NAME as DIALOGUE_ARCHIVE
     receipt = load_receipt(repository)
     if receipt is None: return False
     text_tag = 'text-' + receipt['text_version']
     text = release_exists(repo, text_tag)
     expected = {k: v for k, v in receipt['assets'].items()
-                if k in ('manifest.json', 'text-update.zip', PHONE_ARCHIVE, *CATALOG_NAMES)}
+                if k in ('manifest.json', 'text-update.zip', PHONE_ARCHIVE, DIALOGUE_ARCHIVE, *CATALOG_NAMES)}
     def complete(release):
         assets = {a['name']: a.get('digest') for a in (release or {}).get('assets', [])}
         from release_followup import is_text
@@ -539,7 +540,8 @@ def main():
         output = project / '.analysis/scheduled-release'
         manifest = build(project, output, 'https://github.com/' + args.repository,
                          include_stories=True, github_repository=args.repository,
-                         include_master_blobs=True, master_tag=master_tag, phone_dir=stage / 'phone')
+                         include_master_blobs=True, master_tag=master_tag,
+                         phone_dir=stage / 'phone', movie_dir=stage / 'movie')
         content_version = manifest['version']
         # Stable for the same frozen inputs; timestamps and refresh logs are not
         # part of the identity. Bind distinct data batches to distinct text tags.
@@ -547,7 +549,8 @@ def main():
             content_version).encode()).hexdigest()[:16]
         manifest = build(project, output, 'https://github.com/' + args.repository, version=batch_version,
                          include_stories=True, github_repository=args.repository,
-                         include_master_blobs=True, master_tag=master_tag, phone_dir=stage / 'phone')
+                         include_master_blobs=True, master_tag=master_tag,
+                         phone_dir=stage / 'phone', movie_dir=stage / 'movie')
         # Build every necessary asset before publishing anything.
         apk = None
         apk_notes = None

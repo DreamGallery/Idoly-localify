@@ -160,7 +160,7 @@ int main() {
     assert(profile.value("ordinary_story_subtitle", "outline_width") == 0.35f);
     assert(profile.value("ordinary_story_subtitle", "face_dilate") == 0.35f);
     assert(profile.value("ordinary_story_subtitle", "font_size_unity") == 54.0f);
-    assert(profile.value("ordinary_story_subtitle", "character_spacing_unity") == 16.0f);
+    assert(profile.value("ordinary_story_subtitle", "character_spacing_unity") == 6.0f);
     assert(profile.value("ordinary_story_name", "outline_width") == 0.5f);
     assert(profile.value("ordinary_story_name", "face_dilate") == 0.5f);
     auto controls = nlohmann::json::parse(profile.dump());

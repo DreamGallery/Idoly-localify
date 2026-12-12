@@ -1,18 +1,16 @@
 // The home bubble has a minimum height. Center its text within the layout
 // group's symmetric padding, including when the text is shorter than that
 // minimum; TMP alignment alone only centers within the smaller text rectangle.
-void centerLoveHomeDialogue(void* self) {
+void centerLoveHomeDialogue(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
     static bool running = false;
     if (running) return;
-    static const auto getName = methodInfo("UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name", 0);
     static const auto getSize = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_fontSize", 0);
     static const auto getAlignment = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_alignment", 0);
     static const auto setAlignment = methodInfo("Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "set_alignment", 1);
-    if (!getName || !getSize || !getAlignment || !setAlignment) return;
+    if (!getSize || !getAlignment || !setAlignment) return;
     void* error = nullptr;
-    auto* name = static_cast<Il2CppString*>(runtimeInvoke(getName, self, nullptr, &error));
-    if (error || utf8(name) != "SerifLabel") return;
+    if (labelName != "SerifLabel") return;
     static const std::string suffix = "/LoveWindow(Clone)/LoveHomeScreen(Clone)/ScreenCanvas/ScreenRoot/Serif/SerifBox/SerifLabel";
     const auto path = textObjectPath(self);
     if (path.size() < suffix.size() || path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0) return;

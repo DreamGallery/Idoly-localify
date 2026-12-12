@@ -1,8 +1,6 @@
-void alignActivityReceiveName(void* self) {
+void alignActivityReceiveName(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
-    auto* name = static_cast<Il2CppString*>(readFontProperty(self,
-        "UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name"));
-    if (utf8(name) != "Name" || activity_result_layout::receiveChild(textObjectPath(self)) !=
+    if (labelName != "Name" || activity_result_layout::receiveChild(textObjectPath(self)) !=
         "ActivityLevel/ActivityInfo/Name") return;
     void* sizeBox = readFontProperty(self, "Unity.TextMeshPro.dll", "TMPro", "TMP_Text", "get_fontSize");
     if (!sizeBox || std::fabs(*static_cast<float*>(objectUnbox(sizeBox)) - 48) > .5f) return;
@@ -49,11 +47,8 @@ void alignActivityReceiveName(void* self) {
     }
 }
 
-void alignActivityResultAile(void* self) {
+void alignActivityResultAile(void* self, const std::string& labelName) {
     if (!self || !translations.options().fontEnabled || !replacesCjk() || !runtimeInvoke || !objectUnbox) return;
-    auto* name = static_cast<Il2CppString*>(readFontProperty(self,
-        "UnityEngine.CoreModule.dll", "UnityEngine", "Object", "get_name"));
-    const auto labelName = utf8(name);
     if (labelName != "Aile" && labelName != "YellText") return;
     const auto path = textObjectPath(self);
     const bool training = labelName == "YellText" && activity_result_layout::trainingAileLabel(path);

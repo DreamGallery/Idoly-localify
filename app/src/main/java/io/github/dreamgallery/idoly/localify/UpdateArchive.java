@@ -83,9 +83,14 @@ final class UpdateArchive {
         }
     }
 
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-        return result.toString();
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+
+    static String hex(byte[] bytes) {
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            out[i * 2] = HEX[(bytes[i] >>> 4) & 15];
+            out[i * 2 + 1] = HEX[bytes[i] & 15];
+        }
+        return new String(out);
     }
 }

@@ -72,7 +72,12 @@ final class StorySwap {
         }
         String label() { return groupName + " · " + displayLabel +
             (kind.equals("love") ? "\n" + choiceSummary() : ""); }
-        String search() { return (label() + " " + characterName + " " + file + " " + groupId).toLowerCase(Locale.ROOT); }
+        private String searchText;
+        String search() {
+            if (searchText == null)
+                searchText = (label() + " " + characterName + " " + file + " " + groupId).toLowerCase(Locale.ROOT);
+            return searchText;
+        }
     }
 
     static void show(Activity activity, File dataDir) {
@@ -264,7 +269,10 @@ final class StorySwap {
         List<StoryItem> shown = new ArrayList<>();
         Runnable filter = () -> {
             String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-            shown.clear(); adapter.clear();
+            // notifyDataSetChanged() re-enables notifications for the next pass.
+            adapter.setNotifyOnChange(false);
+            shown.clear();
+            adapter.clear();
             for (StoryItem item : available) {
                 if (source != null && item.file.equals(source.file)) continue;
                 if (source != null && kind.equals("love") && !source.choiceCounts.equals(item.choiceCounts)) continue;

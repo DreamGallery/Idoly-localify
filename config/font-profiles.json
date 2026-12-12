@@ -25,7 +25,7 @@
       "adjust": {
         "outline_width": 0.35,
         "face_dilate": 0.35,
-        "character_spacing_unity": 16,
+        "character_spacing_unity": 6,
         "font_size_unity": 54,
         "original_punctuation": true
       }

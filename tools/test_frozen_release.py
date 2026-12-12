@@ -122,6 +122,15 @@ class FrozenBatchTests(unittest.TestCase):
             self.assertEqual(frozen.receipt_commit(self.main), commit)
         self.assertEqual(set(self.git('log', '--no-merges', '--format=%an <%ae>', initial + '..HEAD', cwd=self.main).splitlines()),
                          {'Translator <translator@example.invalid>', 'Proofreader <proofreader@example.invalid>'})
+    def test_movie_edits_reach_the_frozen_tree_without_drafts(self):
+        path = 'movie/tall-in/mov_adv_intro.json'
+        self.write(self.collab, path, '[]')
+        self.write(self.collab, 'movie/notes/mov_adv_intro.json', '[]')
+        self.write(self.collab, 'movie/wide/draft.json', '[]')
+        receipt = self.prepare()
+        self.assertIn(path, receipt['collaboration_baseline'])
+        self.assertEqual(list((self.stage / 'movie').rglob('*.json')), [self.stage / path])
+
     def test_first_merge_after_legacy_single_parent_publication(self):
         relative = self.story()
         legacy = self.prepare()

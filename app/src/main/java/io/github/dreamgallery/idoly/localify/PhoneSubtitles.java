@@ -70,12 +70,7 @@ final class PhoneSubtitles {
     // The caller asks again at the next boundary (or immediately on a rewind).
     // Bounds are [start, end), so a silence never retains the preceding line.
     static synchronized long position(long ms) {
-        int lo = 0, hi = active == null ? 0 : active.length;
-        while (lo < hi) {
-            int mid = lo + (hi - lo) / 2;
-            if (active[mid].end <= ms) lo = mid + 1;
-            else hi = mid;
-        }
+        int lo = active == null ? 0 : PhoneSubtitlePack.nextCue(active, ms);
         if (active == null || lo == active.length) {
             show("");
             return Long.MAX_VALUE;

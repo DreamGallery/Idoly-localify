@@ -60,7 +60,8 @@ void rememberTranslatedText(void* object, Il2CppString* in, Il2CppString* out) {
     ++remembered;
     trackedTexts[object] = {1, in->text, out->text, "", 1};
 }
-void refreshTranslatedText(void* object) {
+void refreshTranslatedText(void* object, bool reenabled) {
+    assert(reenabled);
     ++refreshed;
     auto& state = trackedTexts.at(object);
     auto it = dictionary.find(state.i18nKey.empty() ? state.source : state.i18nKey);

@@ -8,11 +8,14 @@ from pathlib import Path
 from release_followup import GitHub, TEXT_TAG, is_text
 from story_catalog_payloads import release_catalog_assets
 from phone_subtitle_payload import release_asset as release_phone_asset
+from dialogue_payload import release_asset as release_dialogue_asset
 
 
 def text_attachments(output, repository=None, tag=None):
     manifest = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
-    return release_catalog_assets(output, repository, tag) + release_phone_asset(output, manifest, repository, tag)
+    return (release_catalog_assets(output, repository, tag)
+            + release_phone_asset(output, manifest, repository, tag)
+            + release_dialogue_asset(output, manifest, repository, tag))
 
 
 def sha256(path):

@@ -51,6 +51,17 @@ final class PhoneSubtitlePack {
         }
     }
 
+    // Find the visible or next cue, including after seeking backwards.
+    static int nextCue(Cue[] cues, long ms) {
+        int left = 0, right = cues.length;
+        while (left < right) {
+            int mid = (left + right) >>> 1;
+            if (cues[mid].end <= ms) left = mid + 1;
+            else right = mid;
+        }
+        return left;
+    }
+
     static final class Track {
         final Cue[] cues;
         final Locale locale;

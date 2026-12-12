@@ -194,7 +194,7 @@ final class TextHotUpdater {
         Collections.sort(names);
         List<Item> items = new ArrayList<>();
         for (String name : names) {
-            if (StoryCatalog.accepts(name) || PhoneSubtitlePack.NAME.equals(name))
+            if (StoryCatalog.accepts(name) || PhoneSubtitlePack.NAME.equals(name) || DialoguePack.NAME.equals(name))
                 throw new IllegalArgumentException("附加资源必须使用独立的清单字段");
             long max = maximumFor(name);
             JSONObject entry = files.getJSONObject(name);
@@ -213,6 +213,10 @@ final class TextHotUpdater {
         if (manifest.has(PhoneSubtitlePack.MANIFEST_KEY)) {
             addAttachment(items, PhoneSubtitlePack.NAME, manifest.getJSONObject(PhoneSubtitlePack.MANIFEST_KEY),
                     PhoneSubtitlePack.LIMIT);
+        }
+        if (manifest.has(DialoguePack.MANIFEST_KEY)) {
+            addAttachment(items, DialoguePack.NAME, manifest.getJSONObject(DialoguePack.MANIFEST_KEY),
+                    DialoguePack.LIMIT);
         }
         List<Item> changed = new ArrayList<>();
         for (Item item : items) {
@@ -254,6 +258,8 @@ final class TextHotUpdater {
             for (Item item : changed) {
                 if (StoryCatalog.accepts(item.name))
                     StoryCatalog.parse(item.name, Files.readAllBytes(item.staged.toPath()));
+                if (DialoguePack.NAME.equals(item.name))
+                    DialoguePack.validate(item.staged);
                 if (PhoneSubtitlePack.NAME.equals(item.name))
                     PhoneSubtitlePack.validate(item.staged);
                 if (item.name.equals("web-notice.json")) {
@@ -307,6 +313,8 @@ final class TextHotUpdater {
                     atomicMove(item.staged.toPath(), target.toPath());
                 }
                 writeJournal(dataDir, "committed", changed);
+                for (Item item : changed)
+                    if (DialoguePack.NAME.equals(item.name)) DialoguePack.invalidate();
                 dictionaryRestartPending = dictionaryStatus == DictionaryUpdateStatus.RESTART_REQUIRED;
                 if (noticeScripts != null) NoticeWebViewHook.apply(noticeScripts);
                 try { clearTransaction(dataDir); }
@@ -449,6 +457,7 @@ final class TextHotUpdater {
 
     private static long maximumFor(String name) {
         if (StoryCatalog.accepts(name)) return StoryCatalog.LIMIT;
+        if (DialoguePack.NAME.equals(name)) return DialoguePack.LIMIT;
         if (PhoneSubtitlePack.NAME.equals(name)) return PhoneSubtitlePack.LIMIT;
         if (name.equals("dict.json")) return 64L * 1024 * 1024;
         if (name.equals("web-notice.json")) return 32L * 1024 * 1024;
@@ -516,7 +525,7 @@ final class TextHotUpdater {
                 }
                 output.getFD().sync();
             }
-            if (expectedHash != null && !hex(digest.digest()).equals(expectedHash)) {
+            if (expectedHash != null && !UpdateArchive.hex(digest.digest()).equals(expectedHash)) {
                 throw new IllegalArgumentException("下载文件 SHA256 不匹配");
             }
             return size;
@@ -534,17 +543,7 @@ final class TextHotUpdater {
             int read;
             while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
         }
-        return hex(digest.digest());
-    }
-
-    private static String hex(byte[] bytes) {
-        char[] digits = "0123456789abcdef".toCharArray();
-        char[] out = new char[bytes.length * 2];
-        for (int i = 0; i < bytes.length; i++) {
-            out[i * 2] = digits[(bytes[i] >>> 4) & 15];
-            out[i * 2 + 1] = digits[bytes[i] & 15];
-        }
-        return new String(out);
+        return UpdateArchive.hex(digest.digest());
     }
 
     private static void atomicMove(Path source, Path target) throws Exception {

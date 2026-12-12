@@ -1,5 +1,6 @@
 #include "phone_subtitles.h"
 #include "phone_voice_clock.h"
+#include "subtitle_support.h"
 #include "managed_api.h"
 #include "inline_hook.h"
 #include <android/log.h>
@@ -31,27 +32,10 @@ bool talking = false;
 bool layoutSettled = false;
 int64_t lastMs = -1, nextMs = 0;
 
-class CallbackEnv {
-public:
-    JNIEnv* env = nullptr;
-    CallbackEnv() {
-        const auto status = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
-        if (status == JNI_EDETACHED) attached = vm->AttachCurrentThread(&env, nullptr) == JNI_OK;
-    }
-    ~CallbackEnv() {
-        if (env && env->ExceptionCheck()) {
-            env->ExceptionClear();
-            __android_log_print(ANDROID_LOG_WARN, "IdolyPhone", "Subtitle callback failed");
-        }
-        if (attached) vm->DetachCurrentThread();
-    }
-    bool ok() const { return env && !env->ExceptionCheck(); }
-private:
-    bool attached = false;
-};
+using subtitles::CallbackEnv;
 
 bool select(void* id) {
-    CallbackEnv callback;
+    CallbackEnv callback(vm);
     if (!callback.env) return false;
     jstring name = nullptr;
     if (id) {
@@ -61,22 +45,6 @@ bool select(void* id) {
     const auto found = callback.env->CallStaticBooleanMethod(callbackClass, selectTrack, name);
     if (name) callback.env->DeleteLocalRef(name);
     return callback.ok() && found == JNI_TRUE;
-}
-
-struct Point { float x, y, z; };
-struct Pixel { float x, y; };
-struct Rect { float x, y, width, height; };
-
-float screenEdge(void* graphic, bool upperEdge, void* camera) {
-    void* rect = api.get(graphic, "transform");
-    if (!rect) throw std::runtime_error("Missing phone graphic rectangle");
-    Rect bounds = api.value<Rect>(api.get(rect, "rect", "UnityEngine.Rect"));
-    Point edge{bounds.x + bounds.width * 0.5f, bounds.y + (upperEdge ? bounds.height : 0.f), 0.f};
-    void* local[] = {&edge};
-    auto* transform = api.find(api.objectClass(rect), "TransformPoint", "UnityEngine.Vector3", {"UnityEngine.Vector3"});
-    Point world = api.value<Point>(api.call(transform, rect, local));
-    void* args[] = {camera, &world};
-    return api.value<Pixel>(api.call(toScreen, nullptr, args)).y;
 }
 
 void measureArea(void* view) {
@@ -93,13 +61,13 @@ void measureArea(void* view) {
         void* root = api.get(canvas, "rootCanvas");
         void* camera = api.value<int32_t>(api.get(root, "renderMode", "UnityEngine.RenderMode")) == 0
                 ? nullptr : api.get(root, "worldCamera");
-        const float top = 1.f - screenEdge(icon, false, camera) / height;
-        const float bottom = 1.f - screenEdge(timer, true, camera) / height;
+        const float top = 1.f - subtitles::screenEdge(api, toScreen, icon, false, camera) / height;
+        const float bottom = 1.f - subtitles::screenEdge(api, toScreen, timer, true, camera) / height;
 #ifndef NDEBUG
         __android_log_print(ANDROID_LOG_DEBUG, "IdolyPhone", "Graphic edges %.4f..%.4f", top, bottom);
 #endif
         if (!(top > 0.f && bottom < 1.f && bottom > top)) return;
-        CallbackEnv callback;
+        CallbackEnv callback(vm);
         if (callback.env) callback.env->CallStaticVoidMethod(callbackClass, setArea, top, bottom);
     } catch (const std::exception& error) {
         // Some game layouts do not expose their graphics. The overlay also
@@ -114,7 +82,7 @@ void position(int64_t ms) {
     const bool due = ms < lastMs || ms >= nextMs;
     lastMs = ms;
     if (!due) return;
-    CallbackEnv callback;
+    CallbackEnv callback(vm);
     if (!callback.env) return;
     const auto next = callback.env->CallStaticLongMethod(callbackClass, updatePosition, static_cast<jlong>(ms));
     if (callback.ok()) nextMs = next;

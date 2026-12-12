@@ -36,12 +36,33 @@ final class LocalifySettingsUi {
         Dialog dialog = new SettingsDialog(activity);
         SettingsUiStyle.Page page = new SettingsUiStyle.Page(dialog, "本地化设置",
             "管理文本更新、字体排版与采集工具。", "返回游戏", dialog::dismiss);
-        LinearLayout translation = SettingsUiStyle.card(page.body, "翻译开关", "切换后重启游戏生效，包含文本、字体和运行时图片替换。");
+        LinearLayout translation = SettingsUiStyle.card(page.body, "翻译开关", "总开关控制文本、字体和图片，重启游戏后生效。");
         Switch enabled = new Switch(dialog.getContext());
         enabled.setText("启用翻译");
         SettingsUiStyle.styleSwitch(enabled);
         enabled.setChecked(TranslationPreferences.enabled(activity));
+        Switch bilingual = new Switch(dialog.getContext());
+        bilingual.setText("剧情双语字幕");
+        SettingsUiStyle.styleSwitch(bilingual);
+        bilingual.setChecked(TranslationPreferences.bilingual(activity));
+        bilingual.setEnabled(enabled.isChecked());
         boolean[] resetting = {false};
+        bilingual.setOnCheckedChangeListener((button, value) -> {
+            if (resetting[0]) return;
+            try {
+                TranslationPreferences.setBilingual(activity, value);
+                String message = "双语字幕设置在切换页面后生效";
+                if (!TranslationPreferences.active()) message = "重启游戏启用翻译后生效";
+                else if (value && !new File(directory, DialoguePack.NAME).isFile())
+                    message = "请先更新文本资源，下载剧情字幕";
+                android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show();
+            } catch (IllegalStateException error) {
+                resetting[0] = true;
+                bilingual.setChecked(!value);
+                resetting[0] = false;
+                android.widget.Toast.makeText(activity, error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
         enabled.setOnCheckedChangeListener((button, value) -> {
             if (resetting[0]) return;
             try {
@@ -49,6 +70,7 @@ final class LocalifySettingsUi {
                 if (value && TranslationPreferences.deleted(activity) && !new File(directory, "dict.json").isFile())
                     throw new IllegalStateException("请先下载文本，再开启翻译");
                 TranslationPreferences.setEnabled(activity, value);
+                bilingual.setEnabled(value);
                 android.widget.Toast.makeText(activity, "已保存，请重启游戏生效", android.widget.Toast.LENGTH_LONG).show();
             } catch (Exception error) {
                 resetting[0] = true; enabled.setChecked(!value); resetting[0] = false;
@@ -56,6 +78,7 @@ final class LocalifySettingsUi {
             }
         });
         translation.addView(enabled);
+        translation.addView(bilingual);
         if (TranslationPreferences.enabled(activity) != TranslationPreferences.active())
             translation.addView(SettingsUiStyle.text(dialog.getContext(), "开关已更改，等待重启。", 13, SettingsUiStyle.MUTED, false));
         UpdatePanel updates = new UpdatePanel(page.body, activity, directory, update, address);

@@ -11,6 +11,10 @@ public final class PhoneSubtitlePackTest {
         if (track == null || !Locale.SIMPLIFIED_CHINESE.equals(track.locale)
                 || !track.cues[0].text.equals("电话") || track.cues[1].start != 201)
             throw new AssertionError("Chinese phone track lost its cues or timing");
+        if (PhoneSubtitlePack.nextCue(track.cues, 200) != 1 ||
+                PhoneSubtitlePack.nextCue(track.cues, 600) != 2 ||
+                PhoneSubtitlePack.nextCue(track.cues, 10) != 0)
+            throw new AssertionError("Bad boundary or backward seek");
         PhoneSubtitlePack.Track original = PhoneSubtitlePack.load(archive, "tel-original");
         if (original == null || !Locale.JAPANESE.equals(original.locale)
                 || !original.cues[0].text.equals("電話")) throw new AssertionError("Missing original track");
